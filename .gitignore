@@ -25,4 +25,6 @@ Thumbs.db
 *.tmp
 *.broken
 __pycache__/
+
+# Local asset generation tools
 tools/
