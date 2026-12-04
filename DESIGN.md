@@ -76,11 +76,14 @@
    - Не дублюється випадково; єдиний легальний шлях створення — через Мольберт (або `/give` для операторів).
    - При ПКМ по вертикальній грані блока створює сутність `CustomPaintingEntity` (аналогічно `HangingEntityItem` для ванільної картини).
 3. **Мольберт (`endless_paintings:easel`)**
-   - Блок із `BlockEntity` (`EaselBlockEntity`) та орієнтацією по 4 сторонах світу (`HorizontalDirectionalBlock`, `FACING`).
-   - Не є повним кубом (`noOcclusion`), має коректний `VoxelShape` дерев'яної триноги.
-   - При ПКМ відкриває `EaselMenu` (через `ExtendedScreenHandlerFactory` / `ScreenHandlerRegistry` Fabric API — перевіримо точний клас у Фазі 1/2).
-   - При ламанні дропає сам блок мольберта **та** весь вміст слотів (пусту або готову картину) через `Containers.dropContents` у `onRemove`.
-   - Не підтримує автоматизацію воронками (або має `WorldlyContainer` лише для ручної взаємодії), щоб уникнути дюпу/автоматизації URL.
+   - **Форма:** **одноблочний (`1×1×1`)** блок (`HorizontalDirectionalBlock`, `FACING` по 4 сторонах світу) з підтримкою **waterlogging** (`SimpleWaterloggedBlock`, `WATERLOGGED`).
+   - **Розміщення / обертання:** ставиться обличчям до гравця (`getOpposite()` від `ctx.getHorizontalDirection()`), зберігає стан `WATERLOGGED` при розміщенні у воді; підтримує `rotate`/`mirror` для структур і команд.
+   - **Колізія (`VoxelShape`):** неповний блок (`noOcclusion`), акуратна форма триноги + полиці (`box(2, 0, 2, 14, 16, 14)`).
+   - **Взаємодія з поршнями:** `PushReaction.DESTROY` (поршень ламає мольберт із коректним дропом блоку і вмісту, без дублювання `BlockEntity`).
+   - **Автоматизація заборонена:** `EaselBlockEntity` реалізує `WorldlyContainer` із порожніми масивами слотів (`getSlotsForFace` повертає `new int[0]`, `canPlaceItemThroughFace` / `canTakeItemThroughFace` → `false`), тому воронки, роздавачі й викидачі не можуть вкладати чи забирати предмети.
+   - **Меню (`EaselMenu`):** відкривається через `ExtendedScreenHandlerFactory<BlockPos>` + `ExtendedScreenHandlerType<EaselMenu, BlockPos>` з `BlockPos.STREAM_CODEC` (підтверджено по `javap` `fabric-screen-handler-api-v1`).
+   - **Ламання і дроп:** при ламанні дропає сам блок мольберта (loot table) **та** весь вміст слотів через `Containers.dropContents` у `onRemove`, **навіть якщо в цей момент у гравця відкрито меню** (відкриті меню закриваються на наступному тіку через `stillValid` → `false`, без втрати чи дюпу предметів).
+   - **Антидюп-інваріант:** одне полотно = максимум одна картина, нульові втрати. Всі мутації слотів відбуваються виключно на головному потоці сервера під перевіркою `stillValid`, слот 0 містить `blank_canvas` (`count >= 1`), слот 1 порожній; токен одноразовий і знімається синхронно з видачею предмета. При `/clone` або creative middle-click (без Ctrl) копіюється чистий блок без витоку токенів.
 
 ### 2.2. Потік роботи з Мольбертом
 1. Гравець кладе **Пусту картину** у вхідний слот (слот 0).
@@ -289,16 +292,13 @@ public record PaintingData(
 
 ---
 
-## 6. Політика Mixin-ів
+## 6. Політика Mixin-ів та Access Widener
 
-**Ціль: 0 mixin-ів.**
-Увесь функціонал реалізується чистим Fabric API + ванільними інтерфейсами:
-- Блок, BE, Меню, Екран: `Registry.register`, `FabricBlockEntityTypeBuilder` / `BlockEntityType.Builder`, `ExtendedScreenHandlerType`, `MenuScreens.register`.
-- Сутність і рендер: `EntityType.Builder`, `EntityRendererRegistry.register`.
-- Пакети: `PayloadTypeRegistry`, `ServerPlayNetworking`, `ClientPlayNetworking`.
-- Команди: `CommandRegistrationCallback`.
-- Події життєвого циклу: `ServerLifecycleEvents`, `ServerPlayConnectionEvents`, `ClientPlayConnectionEvents`, `ClientTickEvents`.
-- Якщо під час реалізації виявиться крайня необхідність у mixin — процес зупиняється для узгодження та доповнення цього розділу.
+**Ціль: 0 mixin-ів та 0 access widener-ів.**
+Перевірка через `javap` по ремаплених jar Minecraft 1.21.1 та Fabric API (`0.116.19+1.21.1`) підтвердила:
+- `HangingEntity` (`extends BlockAttachedEntity`): `direction`, `setDirection`, `recalculateBoundingBox`, `calculateBoundingBox`, `survives`, `calculateSupportBox`, `getDirection`, `playPlacementSound`, `dropItem`, `getPos` — усі `protected` або `public`. Access Widener **не потрібен**.
+- `ExtendedScreenHandlerType<T, D>` приймає `(ExtendedFactory<T, D>, StreamCodec<? super RegistryFriendlyByteBuf, D>)`; для передачі `BlockPos` використовується ванільний `BlockPos.STREAM_CODEC`.
+- Увесь інший функціонал реалізується чистим Fabric API + ванільними реєстрами. Якщо під час реалізації виявиться крайня необхідність у mixin або AW — процес зупиняється для узгодження та доповнення цього розділу.
 
 ---
 

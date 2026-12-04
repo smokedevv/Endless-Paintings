@@ -1,0 +1,27 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_planks": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "#minecraft:planks" }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "endless_paintings:easel"
+      }
+    }
+  },
+  "requirements": [
+    [ "has_the_recipe", "has_planks" ]
+  ],
+  "rewards": {
+    "recipes": [
+      "endless_paintings:easel"
+    ]
+  }
+}

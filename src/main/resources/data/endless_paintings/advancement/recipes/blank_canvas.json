@@ -1,0 +1,35 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_white_wool": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "minecraft:white_wool" }
+        ]
+      }
+    },
+    "has_paper": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "minecraft:paper" }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "endless_paintings:blank_canvas"
+      }
+    }
+  },
+  "requirements": [
+    [ "has_the_recipe", "has_white_wool", "has_paper" ]
+  ],
+  "rewards": {
+    "recipes": [
+      "endless_paintings:blank_canvas"
+    ]
+  }
+}

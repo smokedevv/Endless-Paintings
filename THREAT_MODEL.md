@@ -127,6 +127,8 @@
 | **T-16b** | Повторний спам запитів для відсутніх/забанених картин | На стіні висять картини з іншого світу або видалені/забанені | Негативне кешування (`MISSING` / `BANNED`) на клієнті на всю сесію; запит не повторюється щокадру | `testClientCachesNegativeMissingResult` |
 | **T-17** | Витік VRAM / нативної пам'яті клієнта | Перегляд 200+ різних картин і телепортація | LRU-кеш із бюджетом пам'яті, обов'язковий `DynamicTexture.close()` / `NativeImage.close()` та `release()` | Перевірка у Фазі 5 (200 картин + вивантаження) |
 | **T-18** | Пошкоджений NBT сутності картини валить чанк | Редагований/битий світ із невалідним `width`, `height`, `fitMode`, `facing`, `hash` | Строга валідація в `readAdditionalSaveData`: безпечний fallback або `discard()` із `WARN` логом | `testCorruptedEntityNbtDoesNotCrashChunk` |
+| **T-19** | Гонки / дюп у Мольберті (2 гравці, закриття, shift-click, відключення) | Два гравці одночасно тиснуть Apply; закриття меню / відключення під час Apply; shift-click у вихідний слот | Атомарна перевірка + мутація слотів на main thread, одноразовий токен, `stillValid`, заборона вкладання у слот 1 | `testConcurrentApplyOnlyProducesOnePainting`, `testApplyAfterCloseOrDisconnectRejected`, `testShiftClickPreservesItemCount` |
+| **T-20** | Автоматизація / поршень / `/clone` / creative middle-click | Воронка/роздавач тягнуть або кладуть предмети; поршень штовхає мольберт; `/clone` або middle-click | `WorldlyContainer` з порожніми слотами для всіх граней; `PushReaction.DESTROY`; токени не зберігаються в BE/NBT | `testHopperAndAutomationBlocked`, `testBreakDropsContentsEvenWhenMenuOpen` |
 
 ---
 

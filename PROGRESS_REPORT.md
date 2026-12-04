@@ -3,10 +3,10 @@
 > Живий звіт прогресу проєкту. Оновлюється після кожних воріт.
 
 ## Поточний стан
-- **Активна фаза:** Фаза 1 завершена (**Ворота 1 ПРОЙДЕНО**); готовий до переходу у **Фазу 2 (Ядро)**.
+- **Активна фаза:** Фаза 2 завершена (**Ворота 2 ПРОЙДЕНО** + усі умови Воріт 1 та прототип пінінгу IP виконано); готовий до переходу у **Фазу 3 (Конвеєр зображень)**.
 - **Маркери `// UNVERIFIED` у коді:** 0.
-- **Зовнішні залежності (крім Fabric API):** 0 (Mod Menu не додається).
-- **Кількість Mixin-ів:** 0.
+- **Зовнішні залежності (крім Fabric API):** 0 (JUnit 5 лише в `testImplementation`).
+- **Кількість Mixin-ів / Access Widener-ів:** 0 / 0.
 
 ---
 
@@ -14,10 +14,10 @@
 
 | Фаза | Назва | Статус | Коміт | Примітки |
 |---|---|---|---|---|
-| **Фаза 0** | Проєктування (`DESIGN.md`, `THREAT_MODEL.md`, чек-лист) | ✅ Пройдено | `3a5b92b` | Метадані (`endless_paintings`, `ua.smokedev1`, `smokedev1`, `MIT`) та всі 3 умови + вимоги до іконок внесено |
-| **Фаза 1** | Каркас (Loom, Java 21, MC 1.21.1, Mojang+Parchment) | ✅ Пройдено | *(коміт Gate 1)* | `build` OK, `runServer` OK, `runClient` OK; `endless_paintings 0.1.0` у списку |
-| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг) | ⬜ Наступна | — | — |
-| **Фаза 3** | Конвеєр зображень + атакуючі JUnit-тести | ⬜ Не розпочато | — | — |
+| **Фаза 0** | Проєктування (`DESIGN.md`, `THREAT_MODEL.md`, чек-лист) | ✅ Пройдено | `3a5b92b` | Метадані, 8 розмірів, 3 рецепти, flow control, негативний кеш, T-18, іконки |
+| **Фаза 1** | Каркас (Loom `1.17.21`, Gradle `9.8.2`, Java 21, MC `1.21.1`) | ✅ Пройдено | `c28c63f` | Оновлено до найновішої стабільної JDK-21 пари (`Loom 1.17.21` + `Gradle 9.8.2`) |
+| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг, прототип пінінгу IP) | ✅ Пройдено | *(коміт Gate 2)* | 13/13 JUnit тестів, `runServer` (2 сесії save/reload + T-18), `runClient` 0 помилок |
+| **Фаза 3** | Конвеєр зображень + атакуючі JUnit-тести | ⬜ Наступна | — | Прототип пінінгу IP доведений тестами |
 | **Фаза 4** | Мережа, чанки, токени, rate-limit, тести пакетів | ⬜ Не розпочато | — | — |
 | **Фаза 5** | Клієнт (GUI, піксель-арт, рендер, кеш, скриншоти) | ⬜ Не розпочато | — | — |
 | **Фаза 6** | Верифікація (QA, soak-тест 30+ хв, інтерактивний тест) | ⬜ Не розпочато | — | — |
@@ -49,3 +49,10 @@
   - `.\gradlew.bat build --no-daemon` → `BUILD SUCCESSFUL` (exit 0).
   - `runServer` → `- endless_paintings 0.1.0`, `Endless Paintings initialized (...)`, `Done (1.280s)!`, чистий `stop` (exit 0).
   - `runClient` → `- endless_paintings 0.1.0`, `Endless Paintings initialized (...)`, `Endless Paintings client initialized (...)`, `Reloading ResourceManager: ..., endless_paintings, ...`, `Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas` (без помилок).
+
+### Чекпоінт 2 (2026-12-04) — Умови Воріт 1 + Фаза 2: Ядро (ВОРОТА 2 ПРОЙДЕНО)
+- **Оновлення стеку під JDK 21:** перевірено `.module` метадані на `maven.fabricmc.net` — `Loom 1.18+` вимагає JVM 25, найновіша стабільна JDK-21 пара: **Fabric Loom `1.17.21` + Gradle `9.8.2`**. Підтверджено `build`, `runServer` і `runClient`.
+- **Прототип пінінгу IP (`PinnedHttpsClient` + `IpAddressValidator` + `LocalTestHttpsServer`):** доведено 6 JUnit 5 тестами (`SSLSocket` поверх raw `Socket(pinnedIp, port)` + `SSLParameters.setEndpointIdentificationAlgorithm("HTTPS")` + `SNIHostName`; редирект з повторним DNS/IP/SNI; блок редиректу в приватну мережу; DNS rebinding; неправильний hostname).
+- **Перевірка `javap` по MC 1.21.1 / Fabric API:** `HangingEntity` / `BlockAttachedEntity` мають усі потрібні члени `protected`/`public` (0 Access Widener, 0 Mixin); `ExtendedScreenHandlerType<EaselMenu, BlockPos>` з `BlockPos.STREAM_CODEC`.
+- **Реалізовано ядро (2a + 2b):** `PaintingSize`, `FitMode`, `PaintingData`, `ModDataComponents`, `ModBlocks`, `ModItems`, `ModBlockEntities`, `ModEntities`, `ModMenus`, `ModCreativeTabs`, `EaselBlock` (1×1×1, waterlogged, `PushReaction.DESTROY`, drop вмісту у `onRemove`), `EaselBlockEntity` (`WorldlyContainer` блокує воронки, атомарний `applyPaintingResult`), `EaselMenu`, `BlankCanvasItem`, `CustomPaintingItem`, `CustomPaintingEntity` + `PaintingNbtSanitizer` (T-18), `WorldImageStorage`, `EndlessPaintingsCommand`, lang (`en_us`/`uk_ua`), моделі, blockstate, loot table, 3 рецепти, advancements, текстури через `tools/make_assets.py`.
+- **Верифікація:** `gradlew build` (13/13 JUnit 5 тестів OK), `runServer` (2 сесії поспіль: збереження/перезавантаження `EaselBlockEntity` і 2× `CustomPaintingEntity`, живий T-18 WARN без краша, `/endlesspaintings list|reload`, ламання блоку, `/give`, 0 помилок парсингу даних і 0 `NoClassDefFoundError`), `runClient` (`errors=0`).

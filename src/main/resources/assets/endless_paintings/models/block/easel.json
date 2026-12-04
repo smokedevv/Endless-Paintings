@@ -1,0 +1,102 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "wood": "endless_paintings:block/easel_wood",
+    "shelf": "endless_paintings:block/easel_shelf",
+    "particle": "endless_paintings:block/easel_wood"
+  },
+  "elements": [
+    {
+      "name": "left_front_leg",
+      "from": [3.5, 0, 5],
+      "to": [5.5, 15.5, 7],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "right_front_leg",
+      "from": [10.5, 0, 5],
+      "to": [12.5, 15.5, 7],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "back_support_leg",
+      "from": [7, 0, 11],
+      "to": [9, 15, 13],
+      "rotation": { "origin": [8, 0, 12], "axis": "x", "angle": 22.5 },
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "paint_shelf",
+      "from": [2, 6, 3],
+      "to": [14, 7.5, 7],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#shelf" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "lower_crossbar",
+      "from": [5.5, 3, 5.5],
+      "to": [10.5, 4.5, 6.5],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "upper_crossbar",
+      "from": [4.5, 13, 5.5],
+      "to": [11.5, 14.5, 7],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    },
+    {
+      "name": "top_clamp",
+      "from": [7, 14.5, 4.5],
+      "to": [9, 16, 7.5],
+      "faces": {
+        "north": { "texture": "#wood" },
+        "east":  { "texture": "#wood" },
+        "south": { "texture": "#wood" },
+        "west":  { "texture": "#wood" },
+        "up":    { "texture": "#wood" },
+        "down":  { "texture": "#wood" }
+      }
+    }
+  ]
+}

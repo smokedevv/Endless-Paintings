@@ -1,11 +1,24 @@
 package ua.smokedev1.endlesspaintings;
 
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.storage.LevelResource;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ua.smokedev1.endlesspaintings.command.EndlessPaintingsCommand;
 import ua.smokedev1.endlesspaintings.config.ServerConfig;
+import ua.smokedev1.endlesspaintings.image.WorldImageStorage;
+import ua.smokedev1.endlesspaintings.registry.ModBlockEntities;
+import ua.smokedev1.endlesspaintings.registry.ModBlocks;
+import ua.smokedev1.endlesspaintings.registry.ModCreativeTabs;
+import ua.smokedev1.endlesspaintings.registry.ModDataComponents;
+import ua.smokedev1.endlesspaintings.registry.ModEntities;
+import ua.smokedev1.endlesspaintings.registry.ModItems;
+import ua.smokedev1.endlesspaintings.registry.ModMenus;
 
 import java.nio.file.Path;
 
@@ -14,16 +27,39 @@ public final class EndlessPaintingsMod implements ModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	private static volatile ServerConfig serverConfig = ServerConfig.defaults();
+	private static volatile @Nullable WorldImageStorage worldStorage;
 
 	@Override
 	public void onInitialize() {
 		System.setProperty("java.awt.headless", "true");
-		Path configPath = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + "-server.json");
-		serverConfig = ServerConfig.loadOrCreate(configPath);
+		serverConfig = ServerConfig.loadOrCreate(getServerConfigPath());
+
+		ModDataComponents.init();
+		ModBlocks.init();
+		ModItems.init();
+		ModBlockEntities.init();
+		ModEntities.init();
+		ModMenus.init();
+		ModCreativeTabs.init();
+
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+				EndlessPaintingsCommand.register(dispatcher));
+
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+			Path storageDir = server.getWorldPath(LevelResource.ROOT).resolve(MOD_ID);
+			worldStorage = new WorldImageStorage(storageDir);
+		});
+
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> worldStorage = null);
+
 		LOGGER.info("Endless Paintings initialized (maxDownload={} B, maxOutputSide={} px, createPermission={})",
 				serverConfig.maxDownloadBytes(),
 				serverConfig.maxOutputSide(),
 				serverConfig.createPermission());
+	}
+
+	public static Path getServerConfigPath() {
+		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + "-server.json");
 	}
 
 	public static ServerConfig getServerConfig() {
@@ -32,6 +68,10 @@ public final class EndlessPaintingsMod implements ModInitializer {
 
 	public static void setServerConfig(ServerConfig config) {
 		serverConfig = config;
+	}
+
+	public static @Nullable WorldImageStorage getWorldStorage() {
+		return worldStorage;
 	}
 
 	public static ResourceLocation id(String path) {

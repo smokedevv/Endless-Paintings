@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "endless_paintings:block/easel" },
+    "facing=east":  { "model": "endless_paintings:block/easel", "y": 90 },
+    "facing=south": { "model": "endless_paintings:block/easel", "y": 180 },
+    "facing=west":  { "model": "endless_paintings:block/easel", "y": 270 }
+  }
+}

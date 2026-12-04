@@ -1,0 +1,80 @@
+package ua.smokedev1.endlesspaintings.entity;
+
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import ua.smokedev1.endlesspaintings.data.FitMode;
+import ua.smokedev1.endlesspaintings.data.PaintingData;
+import ua.smokedev1.endlesspaintings.data.PaintingSize;
+
+import java.util.UUID;
+
+/**
+ * Pure, side-effect-free NBT validator for CustomPaintingEntity (T-18).
+ * Guarantees that corrupted NBT never throws or crashes chunk loading.
+ */
+public final class PaintingNbtSanitizer {
+	private PaintingNbtSanitizer() {
+	}
+
+	public record ValidatedNbt(PaintingData data, Direction facing, boolean hadCorruption, String warnings) {
+	}
+
+	public static ValidatedNbt validateAndSanitize(CompoundTag tag) {
+		StringBuilder warnings = new StringBuilder();
+
+		Direction facing = Direction.NORTH;
+		if (tag.contains("facing", CompoundTag.TAG_ANY_NUMERIC)) {
+			int rawFacing = tag.getByte("facing");
+			if (rawFacing >= 0 && rawFacing <= 3) {
+				facing = Direction.from2DDataValue(rawFacing);
+			} else {
+				warnings.append("invalid facing=").append(rawFacing).append("; ");
+			}
+		} else {
+			warnings.append("missing facing; ");
+		}
+
+		int rawW = tag.contains("PaintingWidth", CompoundTag.TAG_ANY_NUMERIC) ? tag.getByte("PaintingWidth") : 1;
+		int rawH = tag.contains("PaintingHeight", CompoundTag.TAG_ANY_NUMERIC) ? tag.getByte("PaintingHeight") : 1;
+		PaintingSize size = PaintingSize.fromDimensions(rawW, rawH).orElse(null);
+		if (size == null) {
+			warnings.append("invalid size=").append(rawW).append("x").append(rawH).append("; ");
+			size = PaintingSize.S1X1;
+		}
+
+		int rawFit = tag.contains("FitMode", CompoundTag.TAG_ANY_NUMERIC) ? tag.getByte("FitMode") : 0;
+		FitMode fitMode;
+		if (rawFit >= 0 && rawFit < FitMode.values().length) {
+			fitMode = FitMode.values()[rawFit];
+		} else {
+			warnings.append("invalid fitMode=").append(rawFit).append("; ");
+			fitMode = FitMode.CONTAIN;
+		}
+
+		String rawHash = tag.getString("PaintingHash");
+		String safeHash = "";
+		if (!rawHash.isEmpty()) {
+			if (PaintingData.isValidHash(rawHash)) {
+				safeHash = rawHash;
+			} else {
+				warnings.append("invalid hash; ");
+			}
+		}
+
+		String rawTitle = tag.getString("Title");
+		String safeTitle = PaintingData.sanitizeText(rawTitle, PaintingData.MAX_TITLE_LENGTH);
+
+		UUID authorUuid = PaintingData.UNKNOWN_AUTHOR;
+		if (tag.hasUUID("AuthorUuid")) {
+			try {
+				authorUuid = tag.getUUID("AuthorUuid");
+			} catch (IllegalArgumentException e) {
+				warnings.append("corrupt AuthorUuid; ");
+			}
+		}
+
+		String safeAuthor = PaintingData.sanitizeText(tag.getString("AuthorName"), PaintingData.MAX_AUTHOR_LENGTH);
+		PaintingData data = new PaintingData(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor);
+		return new ValidatedNbt(data, facing, warnings.length() > 0, warnings.toString());
+	}
+}

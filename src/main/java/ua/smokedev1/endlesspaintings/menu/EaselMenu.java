@@ -1,0 +1,134 @@
+package ua.smokedev1.endlesspaintings.menu;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import ua.smokedev1.endlesspaintings.block.EaselBlockEntity;
+import ua.smokedev1.endlesspaintings.registry.ModItems;
+import ua.smokedev1.endlesspaintings.registry.ModMenus;
+
+public final class EaselMenu extends AbstractContainerMenu {
+	public static final int SLOT_INPUT = EaselBlockEntity.SLOT_INPUT;
+	public static final int SLOT_OUTPUT = EaselBlockEntity.SLOT_OUTPUT;
+	private static final int INV_START = 2;
+	private static final int INV_END = 29;
+	private static final int HOTBAR_START = 29;
+	private static final int HOTBAR_END = 38;
+
+	private final Container container;
+	private final BlockPos easelPos;
+
+	public EaselMenu(int containerId, Inventory playerInventory, BlockPos pos) {
+		this(containerId, playerInventory, new SimpleContainer(EaselBlockEntity.CONTAINER_SIZE), pos);
+	}
+
+	public EaselMenu(int containerId, Inventory playerInventory, Container container, BlockPos pos) {
+		super(ModMenus.EASEL, containerId);
+		checkContainerSize(container, EaselBlockEntity.CONTAINER_SIZE);
+		this.container = container;
+		this.easelPos = pos;
+		container.startOpen(playerInventory.player);
+
+		// Easel input slot (Blank Canvas only)
+		this.addSlot(new Slot(container, SLOT_INPUT, 14, 34) {
+			@Override
+			public boolean mayPlace(ItemStack stack) {
+				return stack.is(ModItems.BLANK_CANVAS);
+			}
+		});
+
+		// Easel output slot (take-only)
+		this.addSlot(new Slot(container, SLOT_OUTPUT, 14, 80) {
+			@Override
+			public boolean mayPlace(ItemStack stack) {
+				return false;
+			}
+		});
+
+		// Player inventory (3 rows x 9)
+		int invLeft = 44;
+		int invTop = 128;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 9; col++) {
+				this.addSlot(new Slot(playerInventory, col + row * 9 + 9, invLeft + col * 18, invTop + row * 18));
+			}
+		}
+
+		// Player hotbar (1 row x 9)
+		int hotbarTop = invTop + 58;
+		for (int col = 0; col < 9; col++) {
+			this.addSlot(new Slot(playerInventory, col, invLeft + col * 18, hotbarTop));
+		}
+	}
+
+	public BlockPos getEaselPos() {
+		return easelPos;
+	}
+
+	public boolean hasInputCanvas() {
+		ItemStack in = container.getItem(SLOT_INPUT);
+		return in.is(ModItems.BLANK_CANVAS) && in.getCount() >= 1;
+	}
+
+	public boolean isOutputEmpty() {
+		return container.getItem(SLOT_OUTPUT).isEmpty();
+	}
+
+	@Override
+	public boolean stillValid(Player player) {
+		return container.stillValid(player);
+	}
+
+	@Override
+	public ItemStack quickMoveStack(Player player, int index) {
+		Slot slot = this.slots.get(index);
+		if (slot == null || !slot.hasItem()) {
+			return ItemStack.EMPTY;
+		}
+		ItemStack stack = slot.getItem();
+		ItemStack copy = stack.copy();
+
+		if (index == SLOT_INPUT || index == SLOT_OUTPUT) {
+			if (!this.moveItemStackTo(stack, INV_START, HOTBAR_END, true)) {
+				return ItemStack.EMPTY;
+			}
+		} else {
+			if (stack.is(ModItems.BLANK_CANVAS)) {
+				if (!this.moveItemStackTo(stack, SLOT_INPUT, SLOT_INPUT + 1, false)) {
+					return ItemStack.EMPTY;
+				}
+			} else if (index >= INV_START && index < INV_END) {
+				if (!this.moveItemStackTo(stack, HOTBAR_START, HOTBAR_END, false)) {
+					return ItemStack.EMPTY;
+				}
+			} else if (index >= HOTBAR_START && index < HOTBAR_END) {
+				if (!this.moveItemStackTo(stack, INV_START, INV_END, false)) {
+					return ItemStack.EMPTY;
+				}
+			}
+		}
+
+		if (stack.isEmpty()) {
+			slot.setByPlayer(ItemStack.EMPTY);
+		} else {
+			slot.setChanged();
+		}
+
+		if (stack.getCount() == copy.getCount()) {
+			return ItemStack.EMPTY;
+		}
+		slot.onTake(player, stack);
+		return copy;
+	}
+
+	@Override
+	public void removed(Player player) {
+		super.removed(player);
+		this.container.stopOpen(player);
+	}
+}

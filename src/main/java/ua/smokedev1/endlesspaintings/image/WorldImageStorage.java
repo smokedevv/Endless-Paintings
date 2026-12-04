@@ -1,0 +1,277 @@
+package ua.smokedev1.endlesspaintings.image;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import com.google.gson.reflect.TypeToken;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
+import ua.smokedev1.endlesspaintings.data.PaintingData;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.lang.reflect.Type;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
+
+/**
+ * World-scoped deduplicated image storage under <world>/endless_paintings/.
+ * All file names are strictly validated 64-char lowercase hex SHA-256 hashes.
+ */
+public final class WorldImageStorage {
+	private static final Logger LOGGER = LoggerFactory.getLogger(EndlessPaintingsMod.MOD_ID + "/storage");
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+	private static final Type BAN_MAP_TYPE = new TypeToken<Map<String, BanEntry>>() {}.getType();
+	private static final Type INDEX_MAP_TYPE = new TypeToken<Map<String, ImageMeta>>() {}.getType();
+
+	public record BanEntry(String reason, String bannedBy, long bannedAtEpochSec) {
+	}
+
+	public record ImageMeta(int width, int height, long sizeBytes, String uploaderName, String uploaderUuid, long createdAtEpochSec) {
+	}
+
+	public record StorageSummary(int imageCount, long totalBytes, int bannedCount, List<String> hashesNewestFirst) {
+	}
+
+	private final Path baseDir;
+	private final Path tmpDir;
+	private final Path bannedFile;
+	private final Path indexFile;
+	private final Map<String, BanEntry> banned = new ConcurrentHashMap<>();
+	private final Map<String, ImageMeta> index = new ConcurrentHashMap<>();
+	private final AtomicLong totalBytes = new AtomicLong(0L);
+
+	public WorldImageStorage(Path baseDir) {
+		this.baseDir = baseDir.toAbsolutePath().normalize();
+		this.tmpDir = this.baseDir.resolve(".tmp");
+		this.bannedFile = this.baseDir.resolve("banned.json");
+		this.indexFile = this.baseDir.resolve("index.json");
+		init();
+	}
+
+	private void init() {
+		try {
+			Files.createDirectories(baseDir);
+			Files.createDirectories(tmpDir);
+			cleanTmpDir();
+			loadJsonMap(bannedFile, BAN_MAP_TYPE, banned);
+			loadJsonMap(indexFile, INDEX_MAP_TYPE, index);
+			recomputeDiskUsage();
+		} catch (IOException e) {
+			LOGGER.error("Failed to initialize image storage at {}: {}", baseDir, e.getMessage());
+		}
+	}
+
+	private void cleanTmpDir() {
+		try (Stream<Path> s = Files.list(tmpDir)) {
+			s.forEach(p -> {
+				try {
+					Files.deleteIfExists(p);
+				} catch (IOException ignored) {
+				}
+			});
+		} catch (IOException ignored) {
+		}
+	}
+
+	private void recomputeDiskUsage() {
+		long sum = 0L;
+		try (Stream<Path> s = Files.list(baseDir)) {
+			for (Path p : s.toList()) {
+				String name = p.getFileName().toString();
+				if (name.endsWith(".png") && name.length() == 68) {
+					String hash = name.substring(0, 64);
+					if (PaintingData.isValidHash(hash) && Files.isRegularFile(p)) {
+						sum += Files.size(p);
+					}
+				}
+			}
+		} catch (IOException e) {
+			LOGGER.warn("Could not scan image storage directory {}: {}", baseDir, e.getMessage());
+		}
+		totalBytes.set(sum);
+	}
+
+	public Path resolveImagePath(String hash) {
+		if (!PaintingData.isValidHash(hash)) {
+			throw new IllegalArgumentException("Invalid SHA-256 hash");
+		}
+		Path resolved = baseDir.resolve(hash + ".png").normalize();
+		if (!resolved.startsWith(baseDir)) {
+			throw new SecurityException("Path traversal blocked");
+		}
+		return resolved;
+	}
+
+	public synchronized boolean storeIfAbsent(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName, long diskQuotaBytes) throws IOException {
+		Path target = resolveImagePath(hash);
+		if (Files.exists(target)) {
+			return true; // Deduplicated
+		}
+		if (totalBytes.get() + pngBytes.length > diskQuotaBytes) {
+			return false; // Disk quota exceeded
+		}
+
+		Path tmp = tmpDir.resolve(UUID.randomUUID() + ".tmp");
+		try {
+			Files.write(tmp, pngBytes);
+			try {
+				Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			} catch (AtomicMoveNotSupportedException e) {
+				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+			}
+		} finally {
+			try {
+				Files.deleteIfExists(tmp);
+			} catch (IOException ignored) {
+			}
+		}
+
+		totalBytes.addAndGet(pngBytes.length);
+		index.put(hash, new ImageMeta(
+				width,
+				height,
+				pngBytes.length,
+				uploaderName != null ? uploaderName : "",
+				uploaderUuid != null ? uploaderUuid.toString() : "",
+				Instant.now().getEpochSecond()
+		));
+		saveJsonMap(indexFile, index);
+		return true;
+	}
+
+	public Optional<byte[]> readImage(String hash) {
+		if (!PaintingData.isValidHash(hash) || isBanned(hash)) {
+			return Optional.empty();
+		}
+		Path path = resolveImagePath(hash);
+		if (!Files.isRegularFile(path)) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(Files.readAllBytes(path));
+		} catch (IOException e) {
+			LOGGER.warn("Failed to read image {}: {}", hash, e.getMessage());
+			return Optional.empty();
+		}
+	}
+
+	public boolean exists(String hash) {
+		if (!PaintingData.isValidHash(hash)) return false;
+		return Files.isRegularFile(resolveImagePath(hash));
+	}
+
+	public boolean isBanned(String hash) {
+		return hash != null && banned.containsKey(hash);
+	}
+
+	public Optional<BanEntry> getBanEntry(String hash) {
+		return Optional.ofNullable(banned.get(hash));
+	}
+
+	public Optional<ImageMeta> getMeta(String hash) {
+		return Optional.ofNullable(index.get(hash));
+	}
+
+	public synchronized boolean ban(String hash, String reason, String bannedBy) {
+		if (!PaintingData.isValidHash(hash)) return false;
+		banned.put(hash, new BanEntry(reason == null ? "" : reason, bannedBy == null ? "server" : bannedBy, Instant.now().getEpochSecond()));
+		saveJsonMap(bannedFile, banned);
+		return true;
+	}
+
+	public synchronized boolean unban(String hash) {
+		if (!PaintingData.isValidHash(hash)) return false;
+		boolean removed = banned.remove(hash) != null;
+		if (removed) {
+			saveJsonMap(bannedFile, banned);
+		}
+		return removed;
+	}
+
+	public Optional<String> resolvePrefix(String prefix) {
+		if (prefix == null || prefix.length() < 8) {
+			return Optional.empty();
+		}
+		String lower = prefix.toLowerCase();
+		if (PaintingData.isValidHash(lower)) {
+			return Optional.of(lower);
+		}
+		List<String> matches = new ArrayList<>();
+		for (String h : index.keySet()) {
+			if (h.startsWith(lower)) matches.add(h);
+		}
+		for (String h : banned.keySet()) {
+			if (h.startsWith(lower) && !matches.contains(h)) matches.add(h);
+		}
+		return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+	}
+
+	public StorageSummary getSummary() {
+		List<String> hashes = new ArrayList<>(index.keySet());
+		hashes.sort(Comparator.comparingLong((String h) -> {
+			ImageMeta m = index.get(h);
+			return m != null ? m.createdAtEpochSec() : 0L;
+		}).reversed());
+		return new StorageSummary(hashes.size(), totalBytes.get(), banned.size(), Collections.unmodifiableList(hashes));
+	}
+
+	public long getTotalBytes() {
+		return totalBytes.get();
+	}
+
+	private <V> void loadJsonMap(Path file, Type type, Map<String, V> target) {
+		if (!Files.isRegularFile(file)) return;
+		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+			Map<String, V> parsed = GSON.fromJson(reader, type);
+			if (parsed != null) {
+				for (Map.Entry<String, V> e : parsed.entrySet()) {
+					if (PaintingData.isValidHash(e.getKey()) && e.getValue() != null) {
+						target.put(e.getKey(), e.getValue());
+					}
+				}
+			}
+		} catch (IOException | JsonParseException e) {
+			LOGGER.warn("Failed to load {}: {}", file.getFileName(), e.getMessage());
+		}
+	}
+
+	private void saveJsonMap(Path file, Map<String, ?> map) {
+		Path tmp = tmpDir.resolve(file.getFileName() + "." + UUID.randomUUID() + ".tmp");
+		try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+			GSON.toJson(map, writer);
+		} catch (IOException e) {
+			LOGGER.error("Failed to write temp {}: {}", file.getFileName(), e.getMessage());
+			return;
+		}
+		try {
+			try {
+				Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			} catch (AtomicMoveNotSupportedException e) {
+				Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+			}
+		} catch (IOException e) {
+			LOGGER.error("Failed to commit {}: {}", file.getFileName(), e.getMessage());
+			try {
+				Files.deleteIfExists(tmp);
+			} catch (IOException ignored) {
+			}
+		}
+	}
+}
