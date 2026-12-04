@@ -289,6 +289,7 @@ public final class ModNetworking {
 				if (!(be instanceof EaselBlockEntity easel) || !easel.stillValid(current)) {
 					return;
 				}
+				float[] crop = PaintingData.sanitizeCrop(payload.cropU0(), payload.cropV0(), payload.cropU1(), payload.cropV1());
 				PaintingData data = new PaintingData(
 						encoded.sha256(),
 						size.width(),
@@ -296,7 +297,8 @@ public final class ModNetworking {
 						fitMode,
 						safeTitle,
 						playerUuid,
-						PaintingData.sanitizeText(playerName, PaintingData.MAX_AUTHOR_LENGTH)
+						PaintingData.sanitizeText(playerName, PaintingData.MAX_AUTHOR_LENGTH),
+						crop[0], crop[1], crop[2], crop[3]
 				);
 				if (easel.applyPaintingResult(data)) {
 					currentMenu.broadcastChanges();

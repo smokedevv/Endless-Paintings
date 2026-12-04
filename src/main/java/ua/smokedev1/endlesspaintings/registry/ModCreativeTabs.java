@@ -18,6 +18,12 @@ public final class ModCreativeTabs {
 					.displayItems((params, output) -> {
 						output.accept(ModItems.EASEL);
 						output.accept(ModItems.BLANK_CANVAS);
+						output.accept(ModItems.OAK_FRAME);
+						output.accept(ModItems.DARK_OAK_FRAME);
+						output.accept(ModItems.IRON_FRAME);
+						output.accept(ModItems.GOLD_FRAME);
+						output.accept(ModItems.COPPER_FRAME);
+						output.accept(ModItems.NETHERITE_FRAME);
 					})
 					.build()
 	);

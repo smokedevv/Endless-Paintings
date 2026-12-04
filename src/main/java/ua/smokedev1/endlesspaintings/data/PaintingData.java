@@ -17,11 +17,26 @@ public record PaintingData(
 		FitMode fitMode,
 		String title,
 		UUID authorUuid,
-		String authorName
+		String authorName,
+		float cropU0,
+		float cropV0,
+		float cropU1,
+		float cropV1,
+		FrameStyle frameStyle
 ) {
 	public static final int MAX_TITLE_LENGTH = 64;
 	public static final int MAX_AUTHOR_LENGTH = 32;
+	public static final float MIN_CROP_SPAN = 0.05F;
 	public static final UUID UNKNOWN_AUTHOR = new UUID(0L, 0L);
+
+	public PaintingData(String hash, int widthBlocks, int heightBlocks, FitMode fitMode, String title, UUID authorUuid, String authorName) {
+		this(hash, widthBlocks, heightBlocks, fitMode, title, authorUuid, authorName, 0.0F, 0.0F, 1.0F, 1.0F, FrameStyle.OAK);
+	}
+
+	public PaintingData(String hash, int widthBlocks, int heightBlocks, FitMode fitMode, String title, UUID authorUuid, String authorName,
+						float cropU0, float cropV0, float cropU1, float cropV1) {
+		this(hash, widthBlocks, heightBlocks, fitMode, title, authorUuid, authorName, cropU0, cropV0, cropU1, cropV1, FrameStyle.OAK);
+	}
 
 	public static final Codec<PaintingData> CODEC = RecordCodecBuilder.<PaintingData>create(instance -> instance.group(
 			Codec.STRING.fieldOf("hash").forGetter(PaintingData::hash),
@@ -30,7 +45,12 @@ public record PaintingData(
 			FitMode.CODEC.optionalFieldOf("fit_mode", FitMode.CONTAIN).forGetter(PaintingData::fitMode),
 			Codec.STRING.optionalFieldOf("title", "").forGetter(PaintingData::title),
 			UUIDUtil.CODEC.optionalFieldOf("author_uuid", UNKNOWN_AUTHOR).forGetter(PaintingData::authorUuid),
-			Codec.STRING.optionalFieldOf("author_name", "").forGetter(PaintingData::authorName)
+			Codec.STRING.optionalFieldOf("author_name", "").forGetter(PaintingData::authorName),
+			Codec.FLOAT.optionalFieldOf("crop_u0", 0.0F).forGetter(PaintingData::cropU0),
+			Codec.FLOAT.optionalFieldOf("crop_v0", 0.0F).forGetter(PaintingData::cropV0),
+			Codec.FLOAT.optionalFieldOf("crop_u1", 1.0F).forGetter(PaintingData::cropU1),
+			Codec.FLOAT.optionalFieldOf("crop_v1", 1.0F).forGetter(PaintingData::cropV1),
+			FrameStyle.CODEC.optionalFieldOf("frame", FrameStyle.OAK).forGetter(PaintingData::frameStyle)
 	).apply(instance, PaintingData::sanitized)).validate(PaintingData::validateCodec);
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, PaintingData> STREAM_CODEC = new StreamCodec<>() {
@@ -43,7 +63,12 @@ public record PaintingData(
 			String title = ByteBufCodecs.stringUtf8(MAX_TITLE_LENGTH).decode(buf);
 			UUID authorUuid = UUIDUtil.STREAM_CODEC.decode(buf);
 			String authorName = ByteBufCodecs.stringUtf8(MAX_AUTHOR_LENGTH).decode(buf);
-			return sanitized(hash, w, h, mode, title, authorUuid, authorName);
+			float u0 = ByteBufCodecs.FLOAT.decode(buf);
+			float v0 = ByteBufCodecs.FLOAT.decode(buf);
+			float u1 = ByteBufCodecs.FLOAT.decode(buf);
+			float v1 = ByteBufCodecs.FLOAT.decode(buf);
+			FrameStyle frame = FrameStyle.STREAM_CODEC.decode(buf);
+			return sanitized(hash, w, h, mode, title, authorUuid, authorName, u0, v0, u1, v1, frame);
 		}
 
 		@Override
@@ -55,21 +80,45 @@ public record PaintingData(
 			ByteBufCodecs.stringUtf8(MAX_TITLE_LENGTH).encode(buf, data.title());
 			UUIDUtil.STREAM_CODEC.encode(buf, data.authorUuid());
 			ByteBufCodecs.stringUtf8(MAX_AUTHOR_LENGTH).encode(buf, data.authorName());
+			ByteBufCodecs.FLOAT.encode(buf, data.cropU0());
+			ByteBufCodecs.FLOAT.encode(buf, data.cropV0());
+			ByteBufCodecs.FLOAT.encode(buf, data.cropU1());
+			ByteBufCodecs.FLOAT.encode(buf, data.cropV1());
+			FrameStyle.STREAM_CODEC.encode(buf, data.frameStyle());
 		}
 	};
 
 	public static PaintingData empty() {
-		return new PaintingData("", 1, 1, FitMode.CONTAIN, "", UNKNOWN_AUTHOR, "");
+		return new PaintingData("", 1, 1, FitMode.CONTAIN, "", UNKNOWN_AUTHOR, "", 0.0F, 0.0F, 1.0F, 1.0F, FrameStyle.OAK);
 	}
 
 	public static PaintingData sanitized(String hash, int width, int height, FitMode fitMode, String title, UUID authorUuid, String authorName) {
+		return sanitized(hash, width, height, fitMode, title, authorUuid, authorName, 0.0F, 0.0F, 1.0F, 1.0F, FrameStyle.OAK);
+	}
+
+	public static PaintingData sanitized(String hash, int width, int height, FitMode fitMode, String title, UUID authorUuid, String authorName,
+										 float u0, float v0, float u1, float v1, FrameStyle frameStyle) {
 		String safeHash = isValidHash(hash) ? hash : "";
 		PaintingSize size = PaintingSize.fromDimensions(width, height).orElse(PaintingSize.S1X1);
 		FitMode safeMode = fitMode != null ? fitMode : FitMode.CONTAIN;
 		String safeTitle = sanitizeText(title, MAX_TITLE_LENGTH);
 		UUID safeUuid = authorUuid != null ? authorUuid : UNKNOWN_AUTHOR;
 		String safeAuthor = sanitizeText(authorName, MAX_AUTHOR_LENGTH);
-		return new PaintingData(safeHash, size.width(), size.height(), safeMode, safeTitle, safeUuid, safeAuthor);
+		float[] crop = sanitizeCrop(u0, v0, u1, v1);
+		FrameStyle safeFrame = frameStyle != null ? frameStyle : FrameStyle.OAK;
+		return new PaintingData(safeHash, size.width(), size.height(), safeMode, safeTitle, safeUuid, safeAuthor,
+				crop[0], crop[1], crop[2], crop[3], safeFrame);
+	}
+
+	public static float[] sanitizeCrop(float u0, float v0, float u1, float v1) {
+		if (!Float.isFinite(u0) || !Float.isFinite(v0) || !Float.isFinite(u1) || !Float.isFinite(v1)) {
+			return new float[]{0.0F, 0.0F, 1.0F, 1.0F};
+		}
+		float su0 = Math.max(0.0F, Math.min(1.0F - MIN_CROP_SPAN, u0));
+		float sv0 = Math.max(0.0F, Math.min(1.0F - MIN_CROP_SPAN, v0));
+		float su1 = Math.max(su0 + MIN_CROP_SPAN, Math.min(1.0F, u1));
+		float sv1 = Math.max(sv0 + MIN_CROP_SPAN, Math.min(1.0F, v1));
+		return new float[]{su0, sv0, su1, sv1};
 	}
 
 	private static DataResult<PaintingData> validateCodec(PaintingData data) {

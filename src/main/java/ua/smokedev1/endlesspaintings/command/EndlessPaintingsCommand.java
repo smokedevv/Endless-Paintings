@@ -5,13 +5,17 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.config.ServerConfig;
 import ua.smokedev1.endlesspaintings.image.WorldImageStorage;
+import ua.smokedev1.endlesspaintings.registry.ModItems;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +48,20 @@ public final class EndlessPaintingsCommand {
 								.executes(ctx -> unbanImage(ctx.getSource(), StringArgumentType.getString(ctx, "hash")))))
 				.then(Commands.literal("reload")
 						.executes(ctx -> reloadConfig(ctx.getSource())))
+				.then(Commands.literal("banstick")
+						.executes(ctx -> giveBanStick(ctx.getSource(), ctx.getSource().getPlayerOrException()))
+						.then(Commands.argument("target", EntityArgument.player())
+								.executes(ctx -> giveBanStick(ctx.getSource(), EntityArgument.getPlayer(ctx, "target")))))
 		);
+	}
+
+	private static int giveBanStick(CommandSourceStack source, ServerPlayer target) {
+		ItemStack stick = new ItemStack(ModItems.BAN_STICK, 1);
+		if (!target.getInventory().add(stick)) {
+			target.drop(stick, false);
+		}
+		source.sendSuccess(() -> Component.literal("Gave Ban Stick to " + target.getGameProfile().getName()), true);
+		return 1;
 	}
 
 	private static int listImages(CommandSourceStack source, int page) {

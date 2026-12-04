@@ -74,7 +74,17 @@ public final class PaintingNbtSanitizer {
 		}
 
 		String safeAuthor = PaintingData.sanitizeText(tag.getString("AuthorName"), PaintingData.MAX_AUTHOR_LENGTH);
-		PaintingData data = new PaintingData(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor);
+		float u0 = tag.contains("CropU0", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropU0") : 0.0F;
+		float v0 = tag.contains("CropV0", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropV0") : 0.0F;
+		float u1 = tag.contains("CropU1", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropU1") : 1.0F;
+		float v1 = tag.contains("CropV1", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropV1") : 1.0F;
+		float[] crop = PaintingData.sanitizeCrop(u0, v0, u1, v1);
+		ua.smokedev1.endlesspaintings.data.FrameStyle frameStyle = tag.contains("FrameStyle", CompoundTag.TAG_STRING)
+				? ua.smokedev1.endlesspaintings.data.FrameStyle.byNameSafe(tag.getString("FrameStyle"))
+				: ua.smokedev1.endlesspaintings.data.FrameStyle.OAK;
+
+		PaintingData data = new PaintingData(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor,
+				crop[0], crop[1], crop[2], crop[3], frameStyle);
 		return new ValidatedNbt(data, facing, warnings.length() > 0, warnings.toString());
 	}
 }

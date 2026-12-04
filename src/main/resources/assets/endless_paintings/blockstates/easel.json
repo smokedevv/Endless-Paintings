@@ -1,8 +1,12 @@
 {
   "variants": {
-    "facing=north": { "model": "endless_paintings:block/easel" },
-    "facing=east":  { "model": "endless_paintings:block/easel", "y": 90 },
-    "facing=south": { "model": "endless_paintings:block/easel", "y": 180 },
-    "facing=west":  { "model": "endless_paintings:block/easel", "y": 270 }
+    "facing=north,half=lower": { "model": "endless_paintings:block/easel_lower" },
+    "facing=east,half=lower":  { "model": "endless_paintings:block/easel_lower", "y": 90 },
+    "facing=south,half=lower": { "model": "endless_paintings:block/easel_lower", "y": 180 },
+    "facing=west,half=lower":  { "model": "endless_paintings:block/easel_lower", "y": 270 },
+    "facing=north,half=upper": { "model": "endless_paintings:block/easel_upper" },
+    "facing=east,half=upper":  { "model": "endless_paintings:block/easel_upper", "y": 90 },
+    "facing=south,half=upper": { "model": "endless_paintings:block/easel_upper", "y": 180 },
+    "facing=west,half=upper":  { "model": "endless_paintings:block/easel_upper", "y": 270 }
   }
 }

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "P P",
+    "PPP"
+  ],
+  "key": { "P": { "item": "minecraft:dark_oak_planks" } },
+  "result": { "id": "endless_paintings:dark_oak_frame", "count": 2 }
+}

@@ -7,6 +7,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.WorldlyContainer;
@@ -14,6 +17,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -33,6 +37,21 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	public EaselBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlockEntities.EASEL, pos, state);
+	}
+
+	private boolean isUpperHalf() {
+		BlockState st = getBlockState();
+		return st.hasProperty(EaselBlock.HALF) && st.getValue(EaselBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER;
+	}
+
+	private @Nullable EaselBlockEntity resolveLower() {
+		if (!isUpperHalf()) {
+			return this;
+		}
+		if (this.level != null && this.level.getBlockEntity(this.worldPosition.below()) instanceof EaselBlockEntity lower && !lower.isUpperHalf()) {
+			return lower;
+		}
+		return null;
 	}
 
 	/**
@@ -55,8 +74,36 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		ItemStack painted = new ItemStack(ModItems.CUSTOM_PAINTING, 1);
 		painted.set(ModDataComponents.PAINTING_DATA, data);
 		items.set(SLOT_OUTPUT, painted);
-		setChanged();
+		markDirtyAndSync();
 		return true;
+	}
+
+	/**
+	 * Returns the canvas currently displayed physically on the easel stand:
+	 * finished painting (slot 1) takes priority over blank canvas (slot 0).
+	 */
+	public ItemStack getDisplayedStack() {
+		ItemStack out = items.get(SLOT_OUTPUT);
+		if (!out.isEmpty()) return out;
+		return items.get(SLOT_INPUT);
+	}
+
+	private void markDirtyAndSync() {
+		setChanged();
+		if (this.level != null && !this.level.isClientSide) {
+			BlockState state = getBlockState();
+			this.level.sendBlockUpdated(this.worldPosition, state, state, Block.UPDATE_CLIENTS);
+		}
+	}
+
+	@Override
+	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+		return saveWithoutMetadata(registries);
+	}
+
+	@Override
+	public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
+		return ClientboundBlockEntityDataPacket.create(this);
 	}
 
 	// --- ExtendedScreenHandlerFactory ---
@@ -100,7 +147,9 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	@Override
 	public boolean isEmpty() {
-		for (ItemStack stack : items) {
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return true;
+		for (ItemStack stack : base.items) {
 			if (!stack.isEmpty()) return false;
 		}
 		return true;
@@ -108,31 +157,40 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	@Override
 	public ItemStack getItem(int slot) {
-		return slot >= 0 && slot < items.size() ? items.get(slot) : ItemStack.EMPTY;
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return ItemStack.EMPTY;
+		return slot >= 0 && slot < base.items.size() ? base.items.get(slot) : ItemStack.EMPTY;
 	}
 
 	@Override
 	public ItemStack removeItem(int slot, int amount) {
+		if (isUpperHalf()) return ItemStack.EMPTY;
 		ItemStack result = ContainerHelper.removeItem(items, slot, amount);
 		if (!result.isEmpty()) {
-			setChanged();
+			markDirtyAndSync();
 		}
 		return result;
 	}
 
 	@Override
 	public ItemStack removeItemNoUpdate(int slot) {
-		return ContainerHelper.takeItem(items, slot);
+		if (isUpperHalf()) return ItemStack.EMPTY;
+		ItemStack removed = ContainerHelper.takeItem(items, slot);
+		if (!removed.isEmpty()) {
+			markDirtyAndSync();
+		}
+		return removed;
 	}
 
 	@Override
 	public void setItem(int slot, ItemStack stack) {
+		if (isUpperHalf()) return;
 		if (slot < 0 || slot >= items.size()) return;
 		items.set(slot, stack);
 		if (stack.getCount() > getMaxStackSize()) {
 			stack.setCount(getMaxStackSize());
 		}
-		setChanged();
+		markDirtyAndSync();
 	}
 
 	@Override
@@ -166,13 +224,17 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	@Override
 	protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
-		ContainerHelper.saveAllItems(tag, this.items, registries);
+		if (!isUpperHalf()) {
+			ContainerHelper.saveAllItems(tag, this.items, registries);
+		}
 	}
 
 	@Override
 	protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
 		this.items.clear();
-		ContainerHelper.loadAllItems(tag, this.items, registries);
+		if (!isUpperHalf()) {
+			ContainerHelper.loadAllItems(tag, this.items, registries);
+		}
 	}
 }

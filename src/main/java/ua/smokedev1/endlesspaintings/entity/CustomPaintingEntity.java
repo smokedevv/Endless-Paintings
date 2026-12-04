@@ -10,7 +10,10 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.HangingEntity;
@@ -23,7 +26,10 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.data.FitMode;
+import ua.smokedev1.endlesspaintings.data.FrameStyle;
 import ua.smokedev1.endlesspaintings.data.PaintingData;
+import ua.smokedev1.endlesspaintings.item.BanStickItem;
+import ua.smokedev1.endlesspaintings.item.PaintingFrameItem;
 import ua.smokedev1.endlesspaintings.registry.ModDataComponents;
 import ua.smokedev1.endlesspaintings.registry.ModEntities;
 import ua.smokedev1.endlesspaintings.registry.ModItems;
@@ -48,6 +54,16 @@ public final class CustomPaintingEntity extends HangingEntity {
 			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.OPTIONAL_UUID);
 	private static final EntityDataAccessor<String> DATA_AUTHOR_NAME =
 			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.STRING);
+	private static final EntityDataAccessor<Float> DATA_CROP_U0 =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_CROP_V0 =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_CROP_U1 =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> DATA_CROP_V1 =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Byte> DATA_FRAME_STYLE =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.BYTE);
 
 	public CustomPaintingEntity(EntityType<? extends CustomPaintingEntity> entityType, Level level) {
 		super(entityType, level);
@@ -72,6 +88,11 @@ public final class CustomPaintingEntity extends HangingEntity {
 		builder.define(DATA_TITLE, "");
 		builder.define(DATA_AUTHOR_UUID, Optional.empty());
 		builder.define(DATA_AUTHOR_NAME, "");
+		builder.define(DATA_CROP_U0, 0.0F);
+		builder.define(DATA_CROP_V0, 0.0F);
+		builder.define(DATA_CROP_U1, 1.0F);
+		builder.define(DATA_CROP_V1, 1.0F);
+		builder.define(DATA_FRAME_STYLE, (byte) FrameStyle.OAK.ordinal());
 	}
 
 	@Override
@@ -91,7 +112,20 @@ public final class CustomPaintingEntity extends HangingEntity {
 		this.entityData.set(DATA_TITLE, data.title());
 		this.entityData.set(DATA_AUTHOR_UUID, Optional.of(data.authorUuid()));
 		this.entityData.set(DATA_AUTHOR_NAME, data.authorName());
+		this.entityData.set(DATA_CROP_U0, data.cropU0());
+		this.entityData.set(DATA_CROP_V0, data.cropV0());
+		this.entityData.set(DATA_CROP_U1, data.cropU1());
+		this.entityData.set(DATA_CROP_V1, data.cropV1());
+		this.entityData.set(DATA_FRAME_STYLE, (byte) data.frameStyle().ordinal());
 		this.recalculateBoundingBox();
+	}
+
+	public FrameStyle getFrameStyle() {
+		return FrameStyle.byOrdinalSafe(this.entityData.get(DATA_FRAME_STYLE));
+	}
+
+	public void setFrameStyle(FrameStyle style) {
+		this.entityData.set(DATA_FRAME_STYLE, (byte) (style != null ? style.ordinal() : FrameStyle.OAK.ordinal()));
 	}
 
 	public PaintingData getPaintingData() {
@@ -102,7 +136,12 @@ public final class CustomPaintingEntity extends HangingEntity {
 				FitMode.byOrdinalSafe(this.entityData.get(DATA_FIT_MODE)),
 				this.entityData.get(DATA_TITLE),
 				this.entityData.get(DATA_AUTHOR_UUID).orElse(PaintingData.UNKNOWN_AUTHOR),
-				this.entityData.get(DATA_AUTHOR_NAME)
+				this.entityData.get(DATA_AUTHOR_NAME),
+				this.entityData.get(DATA_CROP_U0),
+				this.entityData.get(DATA_CROP_V0),
+				this.entityData.get(DATA_CROP_U1),
+				this.entityData.get(DATA_CROP_V1),
+				getFrameStyle()
 		);
 	}
 
@@ -162,6 +201,41 @@ public final class CustomPaintingEntity extends HangingEntity {
 	}
 
 	@Override
+	public InteractionResult interact(Player player, InteractionHand hand) {
+		ItemStack stack = player.getItemInHand(hand);
+		if (stack.getItem() instanceof PaintingFrameItem frameItem) {
+			FrameStyle next = frameItem.getStyle();
+			if (getFrameStyle() == next) {
+				return InteractionResult.PASS;
+			}
+			if (!this.level().isClientSide) {
+				setFrameStyle(next);
+				this.playSound(next.isMetallic() ? SoundEvents.ARMOR_EQUIP_GOLD.value() : SoundEvents.ITEM_FRAME_ADD_ITEM, 0.85F, 1.0F);
+				if (!player.hasInfiniteMaterials()) {
+					stack.shrink(1);
+				}
+			}
+			return InteractionResult.sidedSuccess(this.level().isClientSide);
+		}
+		if (!stack.is(ModItems.BAN_STICK)) {
+			return super.interact(player, hand);
+		}
+		if (!this.level().isClientSide && player instanceof ServerPlayer serverPlayer) {
+			if (serverPlayer.isShiftKeyDown()) {
+				if (serverPlayer.hasPermissions(EndlessPaintingsMod.getServerConfig().adminPermissionLevel())) {
+					BanStickItem.toggleMode(stack, serverPlayer);
+				} else {
+					serverPlayer.displayClientMessage(net.minecraft.network.chat.Component.translatable("error.endless_paintings.no_permission")
+							.withStyle(net.minecraft.ChatFormatting.RED), true);
+				}
+			} else {
+				BanStickItem.applyToHash(serverPlayer, stack, getPaintingHash());
+			}
+		}
+		return InteractionResult.sidedSuccess(this.level().isClientSide);
+	}
+
+	@Override
 	public ItemStack getPickResult() {
 		return createItemStack();
 	}
@@ -211,6 +285,11 @@ public final class CustomPaintingEntity extends HangingEntity {
 		tag.putString("Title", data.title());
 		tag.putUUID("AuthorUuid", data.authorUuid());
 		tag.putString("AuthorName", data.authorName());
+		tag.putFloat("CropU0", data.cropU0());
+		tag.putFloat("CropV0", data.cropV0());
+		tag.putFloat("CropU1", data.cropU1());
+		tag.putFloat("CropV1", data.cropV1());
+		tag.putString("FrameStyle", data.frameStyle().getSerializedName());
 	}
 
 	/**

@@ -7,7 +7,16 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "endless_paintings:easel"
+          "name": "endless_paintings:easel",
+          "conditions": [
+            {
+              "condition": "minecraft:block_state_property",
+              "block": "endless_paintings:easel",
+              "properties": {
+                "half": "lower"
+              }
+            }
+          ]
         }
       ],
       "conditions": [

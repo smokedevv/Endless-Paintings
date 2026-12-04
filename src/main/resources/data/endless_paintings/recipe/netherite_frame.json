@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BMB",
+    "G G",
+    "BGB"
+  ],
+  "key": {
+    "B": { "item": "minecraft:polished_blackstone" },
+    "G": { "item": "minecraft:gold_nugget" },
+    "M": { "item": "minecraft:netherite_ingot" }
+  },
+  "result": { "id": "endless_paintings:netherite_frame", "count": 2 }
+}
