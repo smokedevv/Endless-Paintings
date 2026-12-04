@@ -3,19 +3,17 @@ package ua.smokedev1.endlesspaintings.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.config.ServerConfig;
 import ua.smokedev1.endlesspaintings.image.WorldImageStorage;
-import ua.smokedev1.endlesspaintings.registry.ModItems;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,10 +27,20 @@ public final class EndlessPaintingsCommand {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("endlesspaintings")
 				.requires(src -> src.hasPermission(EndlessPaintingsMod.getServerConfig().adminPermissionLevel()))
+				.executes(ctx -> openGui(ctx.getSource()))
+				.then(Commands.literal("gui")
+						.executes(ctx -> openGui(ctx.getSource())))
 				.then(Commands.literal("list")
-						.executes(ctx -> listImages(ctx.getSource(), 1))
+						.executes(ctx -> listImages(ctx.getSource(), 1, null))
 						.then(Commands.argument("page", IntegerArgumentType.integer(1))
-								.executes(ctx -> listImages(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "page")))))
+								.executes(ctx -> listImages(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "page"), null))))
+				.then(Commands.literal("author")
+						.then(Commands.argument("name", StringArgumentType.word())
+								.executes(ctx -> listImages(ctx.getSource(), 1, StringArgumentType.getString(ctx, "name")))
+								.then(Commands.argument("page", IntegerArgumentType.integer(1))
+										.executes(ctx -> listImages(ctx.getSource(),
+												IntegerArgumentType.getInteger(ctx, "page"),
+												StringArgumentType.getString(ctx, "name"))))))
 				.then(Commands.literal("info")
 						.then(Commands.argument("hash", StringArgumentType.word())
 								.executes(ctx -> infoImage(ctx.getSource(), StringArgumentType.getString(ctx, "hash")))))
@@ -48,23 +56,18 @@ public final class EndlessPaintingsCommand {
 								.executes(ctx -> unbanImage(ctx.getSource(), StringArgumentType.getString(ctx, "hash")))))
 				.then(Commands.literal("reload")
 						.executes(ctx -> reloadConfig(ctx.getSource())))
-				.then(Commands.literal("banstick")
-						.executes(ctx -> giveBanStick(ctx.getSource(), ctx.getSource().getPlayerOrException()))
-						.then(Commands.argument("target", EntityArgument.player())
-								.executes(ctx -> giveBanStick(ctx.getSource(), EntityArgument.getPlayer(ctx, "target")))))
 		);
 	}
 
-	private static int giveBanStick(CommandSourceStack source, ServerPlayer target) {
-		ItemStack stick = new ItemStack(ModItems.BAN_STICK, 1);
-		if (!target.getInventory().add(stick)) {
-			target.drop(stick, false);
+	private static int openGui(CommandSourceStack source) {
+		if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+			ua.smokedev1.endlesspaintings.network.ModNetworking.sendAdminGallery(player);
+			return 1;
 		}
-		source.sendSuccess(() -> Component.literal("Gave Ban Stick to " + target.getGameProfile().getName()), true);
-		return 1;
+		return listImages(source, 1, null);
 	}
 
-	private static int listImages(CommandSourceStack source, int page) {
+	private static int listImages(CommandSourceStack source, int page, String authorFilter) {
 		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
 		if (storage == null) {
 			source.sendFailure(Component.literal("World image storage is not initialized."));
@@ -72,29 +75,98 @@ public final class EndlessPaintingsCommand {
 		}
 		WorldImageStorage.StorageSummary summary = storage.getSummary();
 		long quota = EndlessPaintingsMod.getServerConfig().diskQuotaBytes();
-		source.sendSuccess(() -> Component.literal(String.format(
-				"Endless Paintings: %d images, %s / %s used, %d banned.",
-				summary.imageCount(),
-				formatBytes(summary.totalBytes()),
-				formatBytes(quota),
-				summary.bannedCount()
-		)), false);
 
 		List<String> hashes = summary.hashesNewestFirst();
+		if (authorFilter != null && !authorFilter.isBlank()) {
+			String needle = authorFilter.trim().toLowerCase();
+			hashes = hashes.stream()
+					.filter(h -> storage.getMeta(h)
+							.map(m -> m.uploaderName() != null && m.uploaderName().toLowerCase().contains(needle))
+							.orElse(false))
+					.toList();
+		}
+
 		int totalPages = Math.max(1, (hashes.size() + PAGE_SIZE - 1) / PAGE_SIZE);
 		int clampedPage = Math.min(page, totalPages);
 		int start = (clampedPage - 1) * PAGE_SIZE;
 		int end = Math.min(hashes.size(), start + PAGE_SIZE);
 
+		String header = (authorFilter == null)
+				? String.format("Endless Paintings (%d/%d): %d total, %s / %s used, %d banned",
+						clampedPage, totalPages, summary.imageCount(),
+						formatBytes(summary.totalBytes()), formatBytes(quota), summary.bannedCount())
+				: String.format("Endless Paintings by '%s' (%d/%d): %d found",
+						authorFilter, clampedPage, totalPages, hashes.size());
+		source.sendSuccess(() -> Component.literal(header).withStyle(ChatFormatting.GOLD), false);
+
+		if (hashes.isEmpty()) {
+			source.sendSuccess(() -> Component.literal(" (none)").withStyle(ChatFormatting.GRAY), false);
+			return 1;
+		}
+
 		for (int i = start; i < end; i++) {
 			String hash = hashes.get(i);
 			String shortHash = hash.substring(0, 12);
-			String status = storage.isBanned(hash) ? " [BANNED]" : "";
-			Component line = Component.literal(" - " + shortHash + "..." + status)
+			Optional<WorldImageStorage.ImageMeta> meta = storage.getMeta(hash);
+			String author = meta.map(WorldImageStorage.ImageMeta::uploaderName)
+					.filter(n -> n != null && !n.isBlank())
+					.orElse("Unknown");
+			String dims = meta.map(m -> m.width() + "x" + m.height()).orElse("?");
+			boolean banned = storage.isBanned(hash);
+
+			MutableComponent line = Component.literal(" • ")
+					.withStyle(ChatFormatting.DARK_GRAY)
+					.append(Component.literal(shortHash)
+							.withStyle(Style.EMPTY
+									.withColor(banned ? ChatFormatting.RED : ChatFormatting.AQUA)
+									.withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, hash))
+									.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to copy SHA-256: " + hash)))))
+					.append(Component.literal(" | " + author + " (" + dims + ") ").withStyle(ChatFormatting.WHITE));
+
+			if (banned) {
+				line.append(Component.literal("[BANNED] ").withStyle(ChatFormatting.RED));
+			}
+
+			line.append(Component.literal("[Info]")
 					.withStyle(Style.EMPTY
-							.withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, hash))
-							.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to copy full SHA-256"))));
+							.withColor(ChatFormatting.YELLOW)
+							.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/endlesspaintings info " + shortHash))
+							.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Show details")))));
+
+			line.append(Component.literal(" "));
+			if (banned) {
+				line.append(Component.literal("[Unban]")
+						.withStyle(Style.EMPTY
+								.withColor(ChatFormatting.GREEN)
+								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/endlesspaintings unban " + shortHash))
+								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Unban this painting")))));
+			} else {
+				line.append(Component.literal("[Ban]")
+						.withStyle(Style.EMPTY
+								.withColor(ChatFormatting.RED)
+								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/endlesspaintings ban " + shortHash))
+								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Ban this painting")))));
+			}
+
 			source.sendSuccess(() -> line, false);
+		}
+
+		if (totalPages > 1) {
+			String baseCmd = (authorFilter == null)
+					? "/endlesspaintings list "
+					: "/endlesspaintings author " + authorFilter + " ";
+			MutableComponent nav = Component.literal("Page " + clampedPage + "/" + totalPages + " ").withStyle(ChatFormatting.GRAY);
+			if (clampedPage > 1) {
+				nav.append(Component.literal("[← Prev] ")
+						.withStyle(Style.EMPTY.withColor(ChatFormatting.YELLOW)
+								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, baseCmd + (clampedPage - 1)))));
+			}
+			if (clampedPage < totalPages) {
+				nav.append(Component.literal("[Next →]")
+						.withStyle(Style.EMPTY.withColor(ChatFormatting.YELLOW)
+								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, baseCmd + (clampedPage + 1)))));
+			}
+			source.sendSuccess(() -> nav, false);
 		}
 		return 1;
 	}
@@ -117,9 +189,9 @@ public final class EndlessPaintingsCommand {
 		StringBuilder sb = new StringBuilder();
 		sb.append("Hash: ").append(hash).append("\n");
 		sb.append("File on disk: ").append(storage.exists(hash)).append("\n");
-		meta.ifPresent(m -> sb.append("Dimensions: ").append(m.width()).append("x").append(m.height())
-				.append(", Size: ").append(formatBytes(m.sizeBytes()))
-				.append(", Uploader: ").append(m.uploaderName()).append("\n"));
+		meta.ifPresent(m -> sb.append("Author: ").append(m.uploaderName())
+				.append(", Dimensions: ").append(m.width()).append("x").append(m.height())
+				.append(", Size: ").append(formatBytes(m.sizeBytes())).append("\n"));
 		if (ban.isPresent()) {
 			sb.append("Status: BANNED by ").append(ban.get().bannedBy());
 			if (!ban.get().reason().isEmpty()) {

@@ -51,6 +51,7 @@ public final class WorldImageStorage {
 
 	private final Path baseDir;
 	private final Path tmpDir;
+	private final Path draftsDir;
 	private final Path bannedFile;
 	private final Path indexFile;
 	private final Map<String, BanEntry> banned = new ConcurrentHashMap<>();
@@ -60,6 +61,7 @@ public final class WorldImageStorage {
 	public WorldImageStorage(Path baseDir) {
 		this.baseDir = baseDir.toAbsolutePath().normalize();
 		this.tmpDir = this.baseDir.resolve(".tmp");
+		this.draftsDir = this.baseDir.resolve("drafts");
 		this.bannedFile = this.baseDir.resolve("banned.json");
 		this.indexFile = this.baseDir.resolve("index.json");
 		init();
@@ -69,6 +71,7 @@ public final class WorldImageStorage {
 		try {
 			Files.createDirectories(baseDir);
 			Files.createDirectories(tmpDir);
+			Files.createDirectories(draftsDir);
 			cleanTmpDir();
 			loadJsonMap(bannedFile, BAN_MAP_TYPE, banned);
 			loadJsonMap(indexFile, INDEX_MAP_TYPE, index);
@@ -273,5 +276,75 @@ public final class WorldImageStorage {
 			} catch (IOException ignored) {
 			}
 		}
+	}
+
+	// --- Single-file-per-canvas WIP draft storage (overwritten in place, deleted on finish, never clutters gallery) ---
+
+	private Path resolveDraftPath(UUID draftId) {
+		Path resolved = draftsDir.resolve(draftId.toString() + ".png").normalize();
+		if (!resolved.startsWith(draftsDir)) {
+			throw new SecurityException("Draft path traversal blocked");
+		}
+		return resolved;
+	}
+
+	public void storeDraft(UUID draftId, byte[] pngBytes) {
+		if (draftId == null || pngBytes == null || pngBytes.length == 0) return;
+		try {
+			Files.createDirectories(draftsDir);
+			Path target = resolveDraftPath(draftId);
+			Path tmp = tmpDir.resolve("draft_" + draftId + "_" + System.nanoTime() + ".tmp");
+			Files.write(tmp, pngBytes);
+			try {
+				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			} catch (AtomicMoveNotSupportedException e) {
+				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+			}
+		} catch (IOException e) {
+			LOGGER.warn("Failed to store draft {}: {}", draftId, e.getMessage());
+		}
+	}
+
+	public Optional<byte[]> readDraft(UUID draftId) {
+		if (draftId == null) return Optional.empty();
+		Path p = resolveDraftPath(draftId);
+		if (!Files.isRegularFile(p)) return Optional.empty();
+		try {
+			return Optional.of(Files.readAllBytes(p));
+		} catch (IOException e) {
+			LOGGER.warn("Failed to read draft {}: {}", draftId, e.getMessage());
+			return Optional.empty();
+		}
+	}
+
+	public void deleteDraft(UUID draftId) {
+		if (draftId == null) return;
+		try {
+			Files.deleteIfExists(resolveDraftPath(draftId));
+		} catch (IOException ignored) {
+		}
+	}
+
+	/**
+	 * Permanently deletes a finished painting image from disk, index.json, and banned.json.
+	 */
+	public synchronized boolean deleteImage(String hash) {
+		if (!PaintingData.isValidHash(hash)) return false;
+		boolean removedMeta = index.remove(hash) != null;
+		boolean removedBan = banned.remove(hash) != null;
+		boolean deletedFile = false;
+		try {
+			deletedFile = Files.deleteIfExists(resolveImagePath(hash));
+		} catch (IOException e) {
+			LOGGER.warn("Failed to delete image {}: {}", hash, e.getMessage());
+		}
+		if (removedMeta) {
+			saveJsonMap(indexFile, index);
+		}
+		if (removedBan) {
+			saveJsonMap(bannedFile, banned);
+		}
+		recomputeDiskUsage();
+		return removedMeta || removedBan || deletedFile;
 	}
 }

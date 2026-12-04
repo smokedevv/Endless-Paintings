@@ -34,16 +34,21 @@ public final class EaselMenu extends AbstractContainerMenu {
 		this.easelPos = pos;
 		container.startOpen(playerInventory.player);
 
-		// Easel input slot (Blank Canvas only)
-		this.addSlot(new Slot(container, SLOT_INPUT, 14, 34) {
+		// Easel input slot (1 Blank Canvas or Unfinished Painting at a time)
+		this.addSlot(new Slot(container, SLOT_INPUT, 10, 24) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
-				return stack.is(ModItems.BLANK_CANVAS);
+				return stack.is(ModItems.BLANK_CANVAS) || stack.is(ModItems.UNFINISHED_PAINTING);
+			}
+
+			@Override
+			public int getMaxStackSize() {
+				return 1;
 			}
 		});
 
 		// Easel output slot (take-only)
-		this.addSlot(new Slot(container, SLOT_OUTPUT, 14, 80) {
+		this.addSlot(new Slot(container, SLOT_OUTPUT, 10, 62) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
 				return false;
@@ -51,8 +56,8 @@ public final class EaselMenu extends AbstractContainerMenu {
 		});
 
 		// Player inventory (3 rows x 9)
-		int invLeft = 44;
-		int invTop = 128;
+		int invLeft = 74;
+		int invTop = 150;
 		for (int row = 0; row < 3; row++) {
 			for (int col = 0; col < 9; col++) {
 				this.addSlot(new Slot(playerInventory, col + row * 9 + 9, invLeft + col * 18, invTop + row * 18));
@@ -72,7 +77,7 @@ public final class EaselMenu extends AbstractContainerMenu {
 
 	public boolean hasInputCanvas() {
 		ItemStack in = container.getItem(SLOT_INPUT);
-		return in.is(ModItems.BLANK_CANVAS) && in.getCount() >= 1;
+		return (in.is(ModItems.BLANK_CANVAS) || in.is(ModItems.UNFINISHED_PAINTING)) && in.getCount() >= 1;
 	}
 
 	public boolean isOutputEmpty() {
@@ -98,7 +103,7 @@ public final class EaselMenu extends AbstractContainerMenu {
 				return ItemStack.EMPTY;
 			}
 		} else {
-			if (stack.is(ModItems.BLANK_CANVAS)) {
+			if (stack.is(ModItems.BLANK_CANVAS) || stack.is(ModItems.UNFINISHED_PAINTING)) {
 				if (!this.moveItemStackTo(stack, SLOT_INPUT, SLOT_INPUT + 1, false)) {
 					return ItemStack.EMPTY;
 				}
@@ -130,8 +135,5 @@ public final class EaselMenu extends AbstractContainerMenu {
 	public void removed(Player player) {
 		super.removed(player);
 		this.container.stopOpen(player);
-		if (!player.level().isClientSide) {
-			ua.smokedev1.endlesspaintings.network.ModNetworking.invalidateTokensForPlayer(player.getUUID());
-		}
 	}
 }

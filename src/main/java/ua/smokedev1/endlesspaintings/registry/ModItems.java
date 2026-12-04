@@ -6,16 +6,22 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.data.FrameStyle;
-import ua.smokedev1.endlesspaintings.item.BanStickItem;
 import ua.smokedev1.endlesspaintings.item.BlankCanvasItem;
 import ua.smokedev1.endlesspaintings.item.CustomPaintingItem;
 import ua.smokedev1.endlesspaintings.item.PaintingFrameItem;
+import ua.smokedev1.endlesspaintings.item.UnfinishedPaintingItem;
 
 public final class ModItems {
 	public static final Item BLANK_CANVAS = Registry.register(
 			BuiltInRegistries.ITEM,
 			EndlessPaintingsMod.id("blank_canvas"),
 			new BlankCanvasItem(new Item.Properties().stacksTo(16))
+	);
+
+	public static final Item UNFINISHED_PAINTING = Registry.register(
+			BuiltInRegistries.ITEM,
+			EndlessPaintingsMod.id("unfinished_painting"),
+			new UnfinishedPaintingItem(new Item.Properties().stacksTo(1))
 	);
 
 	public static final Item CUSTOM_PAINTING = Registry.register(
@@ -28,13 +34,6 @@ public final class ModItems {
 			BuiltInRegistries.ITEM,
 			EndlessPaintingsMod.id("easel"),
 			new BlockItem(ModBlocks.EASEL, new Item.Properties())
-	);
-
-	// Admin-only moderation stick (not in creative tab, no recipe — command only)
-	public static final Item BAN_STICK = Registry.register(
-			BuiltInRegistries.ITEM,
-			EndlessPaintingsMod.id("ban_stick"),
-			new BanStickItem(new Item.Properties().stacksTo(1))
 	);
 
 	// Craftable ornate picture frames

@@ -17,6 +17,8 @@ import ua.smokedev1.endlesspaintings.entity.CustomPaintingEntity;
 import ua.smokedev1.endlesspaintings.registry.ModDataComponents;
 
 import java.util.List;
+import java.util.Optional;
+import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
 public final class CustomPaintingItem extends Item {
 	public CustomPaintingItem(Properties properties) {
@@ -57,6 +59,15 @@ public final class CustomPaintingItem extends Item {
 	}
 
 	@Override
+	public Optional<TooltipComponent> getTooltipImage(ItemStack stack) {
+		PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
+		if (data != null && data.hasValidHash()) {
+			return Optional.of(new PaintingTooltipData(data));
+		}
+		return Optional.empty();
+	}
+
+	@Override
 	public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
 		PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
 		if (data == null) {
@@ -74,12 +85,17 @@ public final class CustomPaintingItem extends Item {
 			tooltipComponents.add(Component.translatable("tooltip.endless_paintings.author", data.authorName()).withStyle(ChatFormatting.GRAY));
 		}
 
-		tooltipComponents.add(Component.translatable(
-				"tooltip.endless_paintings.size_and_mode",
-				data.widthBlocks(),
-				data.heightBlocks(),
-				Component.translatable(data.fitMode().translationKey())
+		tooltipComponents.add(Component.literal(
+				data.widthBlocks() + "×" + data.heightBlocks()
+						+ " (" + (data.widthBlocks() * 32) + "×" + (data.heightBlocks() * 32) + ")"
 		).withStyle(ChatFormatting.DARK_GRAY));
+
+		if (data.frameStyle() != ua.smokedev1.endlesspaintings.data.FrameStyle.OAK) {
+			tooltipComponents.add(Component.translatable(
+					"tooltip.endless_paintings.frame",
+					Component.translatable(data.frameStyle().translationKey())
+			).withStyle(ChatFormatting.YELLOW));
+		}
 
 		if (!data.hasValidHash()) {
 			tooltipComponents.add(Component.translatable("tooltip.endless_paintings.missing_image").withStyle(ChatFormatting.RED));

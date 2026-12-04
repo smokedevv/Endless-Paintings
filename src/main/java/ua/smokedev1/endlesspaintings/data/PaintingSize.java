@@ -10,7 +10,11 @@ public enum PaintingSize {
 	S3X2(3, 2, "3x2"),
 	S4X3(4, 3, "4x3"),
 	S3X3(3, 3, "3x3"),
-	S4X4(4, 4, "4x4");
+	S4X4(4, 4, "4x4"),
+	S4X2(4, 2, "4x2"),
+	S2X3(2, 3, "2x3"),
+	S2X4(2, 4, "2x4"),
+	S3X1(3, 1, "3x1");
 
 	private final int width;
 	private final int height;

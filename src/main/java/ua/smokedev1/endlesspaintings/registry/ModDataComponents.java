@@ -1,12 +1,13 @@
 package ua.smokedev1.endlesspaintings.registry;
 
-import com.mojang.serialization.Codec;
 import net.minecraft.core.Registry;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.codec.ByteBufCodecs;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.data.PaintingData;
+
+import java.util.UUID;
 
 public final class ModDataComponents {
 	public static final DataComponentType<PaintingData> PAINTING_DATA = Registry.register(
@@ -18,12 +19,12 @@ public final class ModDataComponents {
 					.build()
 	);
 
-	public static final DataComponentType<Boolean> BAN_STICK_UNBAN_MODE = Registry.register(
+	public static final DataComponentType<UUID> DRAFT_ID = Registry.register(
 			BuiltInRegistries.DATA_COMPONENT_TYPE,
-			EndlessPaintingsMod.id("ban_stick_unban_mode"),
-			DataComponentType.<Boolean>builder()
-					.persistent(Codec.BOOL)
-					.networkSynchronized(ByteBufCodecs.BOOL)
+			EndlessPaintingsMod.id("draft_id"),
+			DataComponentType.<UUID>builder()
+					.persistent(UUIDUtil.CODEC)
+					.networkSynchronized(UUIDUtil.STREAM_CODEC)
 					.build()
 	);
 

@@ -172,92 +172,125 @@ def make_custom_painting_item() -> Image.Image:
 
 def make_easel_textures() -> tuple[Image.Image, Image.Image]:
     """
-    16x16 artisanal oak wood grain & organic paint-smeared shelf textures for the Easel block.
-    Reworked per user feedback:
-    - easel_wood.png: crisp directional vertical wood grain fibers in 3 oak tones (no blotchy dirt spots).
-    - easel_shelf.png: organic, varied-size overlapping paint smears & dabs over wood grain (no uniform grid).
+    32x32 handcrafted European beech/oak, aged walnut, artist-shelf, and antique brass textures
+    for the studio 3D Easel model. Crisp vanilla pixel-art style, zero muddy blotches.
     """
-    wood_grid = [
-        "hWllWlWWwWllWlWw",
-        "hWllWlWWwWllWlWw",
-        "hWlWWlWwwWllWWlw",
-        "hWlWWlWWwWlWWllw",
-        "hWllWWlWwWllWlWw",
-        "hWllWlWWwWllWlWw",
-        "hWlWWlWWwWlWWlWw",
-        "hWWlWlWwwWllWWlw",
-        "hWllWlWWwWllWlWw",
-        "hWllWWlWwWlWWllw",
-        "hWlWWlWWwWllWlWw",
-        "hWllWlWwwWllWlWw",
-        "hWllWlWWwWlWWlWw",
-        "hWlWWlWWwWllWWlw",
-        "hWllWlWWwWllWlWw",
-        "wwwwwwwwwwwwwwww",
+    # 1. Warm honeyed studio oak/beech (32x32) with natural vertical fibers & subtle plank bevel
+    wood = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    wpx = wood.load()
+    wood_tones = [
+        (198, 152, 98, 255),  # 0: sunlit highlight
+        (181, 134, 80, 255),  # 1: warm oak light
+        (162, 114, 64, 255),  # 2: oak mid
+        (141, 95, 51, 255),   # 3: oak grain dark
+        (114, 74, 38, 255),   # 4: deep fiber / bevel edge
     ]
-    shelf_grid = [
-        "hhhhhhhhhhhhhhhw",
-        "hWllWlWWwWllWlWw",
-        "hWrrRWWggGWlWWlw",
-        "hrrRRrWgggGWWyYw",
-        "hWrrrRWWggWyyyYw",
-        "hWlRWWbBWgWWyyWw",
-        "hWllWbbBWWllWlWw",
-        "hWllWbbbBWlWWlWw",
-        "hWlWWlbbWrrlWWlw",
-        "hWllWlWWwRrlWlWw",
-        "hWllWWlWwWllWlWw",
-        "hWlWWlWWwWggWlWw",
-        "hWllWlWwwWgGWlWw",
-        "hWllWlWWwWlWWlWw",
-        "hWlWWlWWwWllWWlw",
-        "wwwwwwwwwwwwwwww",
-    ]
-    wood = render_grid(wood_grid)
-    shelf = render_grid(shelf_grid)
+    for y in range(32):
+        for x in range(32):
+            if x == 0 or y == 0:
+                c = wood_tones[0]
+            elif x == 31 or y == 31:
+                c = wood_tones[4]
+            else:
+                # Subtle organic vertical grain waves
+                wave = (x * 7 + (y // 4) * 3 + ((x * y) % 5)) % 11
+                if wave in (0, 1):
+                    c = wood_tones[1]
+                elif wave in (2, 3, 4, 5):
+                    c = wood_tones[2]
+                elif wave in (6, 7, 8):
+                    c = wood_tones[3]
+                elif wave == 9 and (x % 4 == 1):
+                    c = wood_tones[0]
+                else:
+                    c = wood_tones[2]
+            wpx[x, y] = c
     save_png(wood, "textures/block/easel_wood.png")
+
+    # 2. Rich aged dark walnut trim (32x32) for feet, drawer, crossbars, and clamp
+    dark = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    dpx = dark.load()
+    dark_tones = [
+        (118, 80, 48, 255),  # 0: chamfer highlight
+        (96, 62, 36, 255),   # 1: walnut light
+        (78, 49, 28, 255),   # 2: walnut mid
+        (61, 37, 20, 255),   # 3: walnut grain
+        (44, 26, 14, 255),   # 4: deep shadow edge
+    ]
+    for y in range(32):
+        for x in range(32):
+            if x == 0 or y == 0:
+                c = dark_tones[0]
+            elif x == 31 or y == 31:
+                c = dark_tones[4]
+            else:
+                grain = (x * 5 + (y // 3) * 2) % 9
+                if grain in (0, 1):
+                    c = dark_tones[1]
+                elif grain in (2, 3, 4, 5):
+                    c = dark_tones[2]
+                else:
+                    c = dark_tones[3]
+            dpx[x, y] = c
+    save_png(dark, "textures/block/easel_dark.png")
+
+    # 3. Oiled oak paint shelf (32x32) with crisp artist pigment dabs along the ledge
+    shelf = wood.copy()
+    spx = shelf.load()
+    # Subtle carved brush groove across the shelf
+    for x in range(2, 30):
+        spx[x, 12] = wood_tones[4]
+        spx[x, 13] = wood_tones[3]
+        spx[x, 14] = wood_tones[0]
+    # Handcrafted organic pigment dabs (crimson, cobalt, ochre, viridian, cream)
+    dabs = [
+        (5, 6, 3, (186, 62, 52, 255), (214, 92, 76, 255)),
+        (11, 5, 2, (224, 174, 62, 255), (242, 202, 98, 255)),
+        (16, 7, 3, (64, 118, 168, 255), (98, 152, 198, 255)),
+        (22, 6, 2, (74, 132, 72, 255), (106, 164, 98, 255)),
+        (26, 8, 2, (238, 230, 214, 255), (250, 246, 236, 255)),
+    ]
+    for cx, cy, r, base_c, hi_c in dabs:
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if dx * dx + dy * dy <= r * r:
+                    px_x, px_y = cx + dx, cy + dy
+                    if 1 <= px_x < 31 and 1 <= px_y < 31:
+                        spx[px_x, px_y] = hi_c if (dx < 0 and dy < 0) else base_c
     save_png(shelf, "textures/block/easel_shelf.png")
 
-    # Rich dark walnut trim (feet, clamp, lip, crossbars)
-    dark_grid = [
-        "WwwWwoWwwWwwWwoW",
-        "WwwWwoWwwWwwWwoW",
-        "wwWWwoWwwWwwWwoW",
-        "WwwWwowwwWwwWwow",
-        "WwwWwoWwwWWwWwoW",
-        "WwwWwoWwwWwwWwoW",
-        "wwWWwoWwwWwwWwow",
-        "WwwWwoWwwWwwWwoW",
-        "WwwWwowwwWwwWwoW",
-        "WwwWwoWwwWWwWwoW",
-        "wwWWwoWwwWwwWwoW",
-        "WwwWwoWwwWwwWwow",
-        "WwwWwoWwwWwwWwoW",
-        "WwwWwowwwWwwWwoW",
-        "wwWWwoWwwWwwWwoW",
-        "oooooooooooooooo",
-    ]
-    metal_grid = [
-        "mmmmmmmmmmmmmmmi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIiiIIIIIiiIIIi",
-        "mIIiiIIIIIiiIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIIIImmmmIIIIIi",
-        "mIIIIImIImIIIIIi",
-        "mIIIIImiimIIIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIiiIIIIIiiIIIi",
-        "mIIiiIIIIIiiIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "mIIIIIIIIIIIIIIi",
-        "iiiiiiiiiiiiiiii",
-    ]
-    save_png(render_grid(dark_grid), "textures/block/easel_dark.png")
-    save_png(render_grid(metal_grid), "textures/block/easel_metal.png")
-    return wood, shelf
+    # 4. Brushed antique brass hardware (32x32) for hinges, drawer pull, ferrules, wingnut
+    metal = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    mpx = metal.load()
+    brass_hi = (232, 198, 114, 255)
+    brass_light = (206, 166, 78, 255)
+    brass_mid = (172, 132, 54, 255)
+    brass_dark = (128, 94, 34, 255)
+    brass_out = (84, 58, 20, 255)
+    for y in range(32):
+        for x in range(32):
+            if x == 0 or y == 0:
+                c = brass_hi
+            elif x == 31 or y == 31:
+                c = brass_out
+            elif x in (1, 30) or y in (1, 30):
+                c = brass_dark
+            else:
+                sheen = (x + y) % 8
+                if sheen in (0, 1):
+                    c = brass_light
+                elif sheen in (2, 3, 4, 5):
+                    c = brass_mid
+                else:
+                    c = brass_dark
+            mpx[x, y] = c
+    # Decorative corner rivets
+    for rx, ry in [(5, 5), (26, 5), (5, 26), (26, 26)]:
+        mpx[rx, ry] = brass_out
+        mpx[rx - 1, ry - 1] = brass_hi
+    save_png(metal, "textures/block/easel_metal.png")
+
+    return wood.resize((16, 16), Image.Resampling.NEAREST), shelf.resize((16, 16), Image.Resampling.NEAREST)
 
 
 def make_painting_frame_texture() -> Image.Image:
@@ -647,16 +680,687 @@ def make_ornate_frames() -> None:
             ipx[cx, cy] = p["hi"]
         save_png(img16, f"textures/item/{name}_frame.png")
 
+        # --- 32x16 seamlessly tileable horizontal baroque moulding strip (for 3D extruded wall frames) ---
+        strip = Image.new("RGBA", (32, 16), p["mid"])
+        spx = strip.load()
+        for x in range(32):
+            m = x % 8
+            # Row 0: outer dark outline
+            spx[x, 0] = p["out"]
+            # Rows 1..4: carved repeating baroque scroll filigree (8px period, seamless!)
+            spx[x, 1] = p["hi"] if m in (1, 2, 5) else (p["light"] if m in (3, 6) else p["dark"])
+            spx[x, 2] = p["light"] if m in (0, 2, 4, 6) else (p["hi"] if m == 3 else p["accent"])
+            spx[x, 3] = p["accent"] if m in (1, 5) else (p["light"] if m in (2, 3, 6) else p["dark"])
+            spx[x, 4] = p["dark"] if m in (0, 4) else p["mid"]
+            # Rows 5..6: stepped highlight ridge
+            spx[x, 5] = p["hi"]
+            spx[x, 6] = p["light"]
+            # Rows 7..9: deep polished cove moulding
+            spx[x, 7] = p["mid"]
+            spx[x, 8] = p["dark"] if (x % 4 == 0) else p["mid"]
+            spx[x, 9] = p["dark"]
+            # Row 10: inner ridge
+            spx[x, 10] = p["light"]
+            # Rows 11..13: inner beaded filigree trim
+            spx[x, 11] = p["hi"] if (x % 2 == 0) else p["dark"]
+            spx[x, 12] = p["light"] if (x % 2 == 0) else p["accent"]
+            spx[x, 13] = p["dark"]
+            # Rows 14..15: recessed inner shadow lip overlapping canvas
+            spx[x, 14] = p["dark"]
+            spx[x, 15] = p["out"]
+        save_png(strip, f"textures/entity/frame_{name}_strip.png")
+
+        # --- 16x16 carved corner rosette medallion ---
+        corner = Image.new("RGBA", (16, 16), p["mid"])
+        cpx = corner.load()
+        for y in range(16):
+            for x in range(16):
+                d = min(x, 15 - x, y, 15 - y)
+                if d == 0:
+                    cpx[x, y] = p["out"]
+                elif d == 1:
+                    cpx[x, y] = p["hi"] if (x + y) % 2 == 0 else p["dark"]
+                elif d == 2:
+                    cpx[x, y] = p["light"]
+                elif d == 3:
+                    cpx[x, y] = p["dark"]
+                elif d in (4, 5):
+                    cpx[x, y] = p["hi"] if ((x - 7.5) ** 2 + (y - 7.5) ** 2) < 18 else p["accent"]
+                else:
+                    cpx[x, y] = p["hi"] if (x in (7, 8) and y in (7, 8)) else p["light"]
+        save_png(corner, f"textures/entity/frame_{name}_corner.png")
+
+
+def make_unfinished_painting_item() -> Image.Image:
+    """16x16 Unfinished Painting: linen canvas with half-painted sky/hills & diagonal artist brush."""
+    grid = [
+        "................",
+        ".oooooooooooooo.",
+        ".ohhhhhhhhhhhwo.",
+        ".ohccccBBBBBBwo.",
+        ".ohcccBBBBBbbwo.",
+        ".ohccBBBBccccwo.",
+        ".ohcBBgGgccccwo.",
+        ".ohcgGGGgccccwo.",
+        ".ohgGGggcccccwo.",
+        ".ohggccrcccccwo.",
+        ".ohcccrWcccccwo.",
+        ".ohccrWccccccwo.",
+        ".ohccccccccscwo.",
+        ".owwwwwwwwwwwwo.",
+        ".oooooooooooooo.",
+        "................",
+    ]
+    extra = dict(PALETTE)
+    extra["B"] = (104, 152, 198, 255)
+    extra["b"] = (72, 114, 162, 255)
+    extra["G"] = (106, 154, 78, 255)
+    extra["g"] = (74, 114, 54, 255)
+    extra["r"] = (196, 76, 62, 255)
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                px[x, y] = extra[ch]
+    save_png(img, "textures/item/unfinished_painting.png")
+    return img
+
+
+def make_paint_icons_atlas() -> Image.Image:
+    """
+    168x12 sprite atlas of 14 crisp 12x12 handcrafted pixel-art icons for EaselScreen Paint Studio:
+    0:Brush, 1:Eraser, 2:Fill, 3:Eyedropper, 4:Line, 5:Rect, 6:Oval, 7:Spray, 8:Shade(Dodge/Burn),
+    9:FillShape(filled), 10:FlipH, 11:FlipV, 12:Rotate90, 13:Smooth/Blur.
+    """
+    cmap = {
+        ".": (0, 0, 0, 0),
+        "o": (38, 26, 18, 255),      # warm dark outline
+        "w": (166, 118, 68, 255),    # wood handle
+        "W": (204, 158, 102, 255),   # wood highlight
+        "g": (224, 188, 92, 255),    # brass / gold
+        "m": (168, 178, 188, 255),   # silver / metal
+        "M": (218, 224, 230, 255),   # bright highlight
+        "r": (214, 68, 56, 255),     # crimson paint
+        "p": (236, 158, 172, 255),   # eraser pink
+        "P": (250, 206, 214, 255),   # eraser pink hi
+        "b": (76, 154, 224, 255),    # cobalt blue paint
+        "B": (132, 196, 248, 255),   # sky blue highlight
+        "c": (245, 239, 230, 255),   # cream white
+        "d": (86, 70, 56, 255),      # shadow / dark
+    }
+    icons = [
+        # 0: Brush
+        [
+            ".........o..",
+            "........oWo.",
+            ".......oWwo.",
+            "......oWwo..",
+            ".....oWwo...",
+            "....oggo....",
+            "...oMmo.....",
+            "..oroo......",
+            ".orRo.......",
+            ".oro........",
+            "..o.........",
+            "............",
+        ],
+        # 1: Eraser
+        [
+            "............",
+            ".....oooo...",
+            "....oPPppo..",
+            "...oPPppppo.",
+            "..oMcppppo..",
+            ".oMMccppo...",
+            ".oMcccco....",
+            "..oMcco.....",
+            "...ooo......",
+            "..cccccc....",
+            "............",
+            "............",
+        ],
+        # 2: Fill bucket
+        [
+            "....oo......",
+            "...oMMo.....",
+            "..oM..Mo....",
+            ".oMmmmmMo...",
+            ".ommmmmmMb..",
+            "..ommmmmbBo.",
+            "...ommmobBo.",
+            "....oo..bbo.",
+            ".........bo.",
+            "........bBo.",
+            ".........o..",
+            "............",
+        ],
+        # 3: Eyedropper
+        [
+            ".......oo...",
+            "......oPPo..",
+            ".....oPppo..",
+            "....ooopo...",
+            "...oMmooo...",
+            "..oMcco.....",
+            ".oMcco......",
+            ".occo.......",
+            ".obo........",
+            ".bBo........",
+            "..o.........",
+            "............",
+        ],
+        # 4: Line
+        [
+            "........ggg.",
+            "........gMg.",
+            ".......cggg.",
+            "......cM....",
+            ".....cM.....",
+            "....cM......",
+            "...cM.......",
+            "..cM........",
+            ".gggc.......",
+            ".gMg........",
+            ".ggg........",
+            "............",
+        ],
+        # 5: Rect
+        [
+            "............",
+            ".ggccccccgg.",
+            ".gM......Mg.",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            ".gM......Mg.",
+            ".ggccccccgg.",
+            "............",
+            "............",
+        ],
+        # 6: Oval
+        [
+            "............",
+            "...cccccc...",
+            "..cM....Mc..",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            ".c........c.",
+            "..cM....Mc..",
+            "...cccccc...",
+            "............",
+            "............",
+        ],
+        # 7: Spray
+        [
+            ".B..b.......",
+            "...B..b.....",
+            ".b...B.oo...",
+            "..B...oMMo..",
+            ".....oMggMo.",
+            ".....ombbmo.",
+            ".....omBBmo.",
+            ".....ombbmo.",
+            ".....ombbmo.",
+            ".....ommmmo.",
+            "......oooo..",
+            "............",
+        ],
+        # 8: Shade (Dodge / Burn)
+        [
+            "....oooo....",
+            "..ooMMddoo..",
+            ".oMMMddddoo.",
+            ".oMMMdddddo.",
+            "oMMMMdddddo.",
+            "oMMMMdddddo.",
+            "oMMMMdddddo.",
+            ".oMMMdddddo.",
+            ".oMMMddddoo.",
+            "..ooMMddoo..",
+            "....oooo....",
+            "............",
+        ],
+        # 9: Shape Fill ON (filled gold square)
+        [
+            "............",
+            ".oooooooooo.",
+            ".oggggggggo.",
+            ".ogMMMMMMgo.",
+            ".oggggggggo.",
+            ".oggggggggo.",
+            ".oggggggggo.",
+            ".oggggggggo.",
+            ".oggggggggo.",
+            ".oooooooooo.",
+            "............",
+            "............",
+        ],
+        # 10: Flip Horizontal
+        [
+            ".....g......",
+            ".....g......",
+            "...c.g.m....",
+            "..cc.g.mm...",
+            ".ccc.g.mmm..",
+            "cccc.g.mmmm.",
+            ".ccc.g.mmm..",
+            "..cc.g.mm...",
+            "...c.g.m....",
+            ".....g......",
+            ".....g......",
+            "............",
+        ],
+        # 11: Flip Vertical
+        [
+            ".....c......",
+            "....ccc.....",
+            "...ccccc....",
+            "..ccccccc...",
+            "............",
+            ".gggggggggg.",
+            "............",
+            "..mmmmmmm...",
+            "...mmmmm....",
+            "....mmm.....",
+            ".....m......",
+            "............",
+        ],
+        # 12: Rotate 90 CW
+        [
+            ".......g....",
+            "...ccccgg...",
+            "..c....ggg..",
+            ".c.....gg...",
+            ".c.....g....",
+            ".c..........",
+            ".c........c.",
+            ".c........c.",
+            "..c......c..",
+            "...cccccc...",
+            "............",
+            "............",
+        ],
+        # 13: Smooth / Blur droplet
+        [
+            ".....oo.....",
+            "....oBbo....",
+            "....oBbo....",
+            "...oBBbbo...",
+            "..oBBBbbbo..",
+            "..oBBbbbbo..",
+            ".oBBbbbbbbo.",
+            ".oBbbbbbbbo.",
+            ".obbbbbbbbo.",
+            "..obbbbbbo..",
+            "...oooooo...",
+            "............",
+        ],
+        # 14: Undo (curved arrow left)
+        [
+            "............",
+            "....oo......",
+            "...oMco.....",
+            "..oMccooo...",
+            ".oMccccccoo.",
+            "..oMccooocco",
+            "...oMco..oco",
+            "....oo...oco",
+            "........occo",
+            ".......oMco.",
+            "........oo..",
+            "............",
+        ],
+        # 15: Redo (curved arrow right)
+        [
+            "............",
+            "......oo....",
+            ".....ocMo...",
+            "...oooccMo..",
+            ".ooccccccMo.",
+            "occoooccMo..",
+            "oco..ocMo...",
+            "oco...oo....",
+            "occo........",
+            ".ocMo.......",
+            "..oo........",
+            "............",
+        ],
+        # 16: Zoom Reset (magnifying glass)
+        [
+            "............",
+            "...oooo.....",
+            "..oMBBMo....",
+            ".oMBbbBMo...",
+            ".oMbbbbMo...",
+            ".oMBbbBMo...",
+            "..oMBBMoo...",
+            "...ooooWwo..",
+            ".......oWwo.",
+            "........oWo.",
+            ".........o..",
+            "............",
+        ],
+        # 17: Clear / Trash bin
+        [
+            "....oooo....",
+            "..ooMMMMoo..",
+            ".oMmmmmmmMo.",
+            "..oooooooo..",
+            "..omdmdmdo..",
+            "..omdmdmdo..",
+            "..omdmdmdo..",
+            "..omdmdmdo..",
+            "..omdmdmdo..",
+            "..ommmmmmo..",
+            "...oooooo...",
+            "............",
+        ],
+        # 18: Access / Brass Padlock
+        [
+            "............",
+            "....oooo....",
+            "...oMggMo...",
+            "...oMo.Mo...",
+            "..oMooooMo..",
+            "..oggggggo..",
+            "..oggoMggo..",
+            "..oggooggo..",
+            "..oggggggo..",
+            "..oggggggo..",
+            "...oooooo...",
+            "............",
+        ],
+        # 19: Create / Checkmark
+        [
+            "............",
+            ".........oo.",
+            "........oGgo",
+            ".......oGGgo",
+            ".oo...oGGgo.",
+            "oGgo.oGGgo..",
+            "oGGgoGGgo...",
+            ".oGGGGgo....",
+            "..oGGgo.....",
+            "...ogo......",
+            "............",
+            "............",
+        ],
+        # 20: Refresh (double circular arrows)
+        [
+            "............",
+            "...ooooo....",
+            "..oMccggo...",
+            ".oMco.oggo..",
+            ".oco...ooo..",
+            ".oco........",
+            "........oco.",
+            "..ooo...oco.",
+            ".oggo.ocMo..",
+            "..oggccMo...",
+            "...ooooo....",
+            "............",
+        ],
+        # 21: Prev Arrow Left
+        [
+            "............",
+            ".....oo.....",
+            "....oMco....",
+            "...oMcco....",
+            "..oMccccooo.",
+            ".oMcccccccMo",
+            "..oMccccooo.",
+            "...oMcco....",
+            "....oMco....",
+            ".....oo.....",
+            "............",
+            "............",
+        ],
+        # 22: Next Arrow Right
+        [
+            "............",
+            ".....oo.....",
+            "....ocMo....",
+            "....occMo...",
+            ".oooccccMo..",
+            "oMcccccccMo.",
+            ".oooccccMo..",
+            "....occMo...",
+            "....ocMo....",
+            ".....oo.....",
+            "............",
+            "............",
+        ],
+        # 23: Delete (red X trash)
+        [
+            "....oooo....",
+            "..ooRRRRoo..",
+            ".oRrrrrrrRo.",
+            "..oooooooo..",
+            "..orororoo..",
+            "..oroororo..",
+            "..orororoo..",
+            "..oroororo..",
+            "..orrrrrro..",
+            "...oooooo...",
+            "............",
+            "............",
+        ],
+    ]
+    cmap["R"] = (242, 112, 92, 255)
+    cmap["G"] = (118, 214, 102, 255)
+    atlas = Image.new("RGBA", (12 * len(icons), 12), (0, 0, 0, 0))
+    px = atlas.load()
+    for idx, grid in enumerate(icons):
+        ox = idx * 12
+        for y, row in enumerate(grid):
+            for x, ch in enumerate(row):
+                if ch != ".":
+                    px[ox + x, y] = cmap[ch]
+    save_png(atlas, "textures/gui/paint_icons.png")
+    return atlas
+
+
+def make_studio_gui_textures() -> None:
+    """
+    Generates real handcrafted pixel-art PNG textures for both GUIs:
+    - textures/gui/easel_studio.png (310x232)
+    - textures/gui/admin_gallery.png (324x224)
+    Rich textured European oak outer frame, dark walnut header bar, antique brass corner plates,
+    warm woven parchment body, recessed trays, mitered oak canvas frame, and recessed slot wells.
+    """
+    def draw_wood_frame(px, w: int, h: int) -> None:
+        out_c = (46, 29, 17, 255)
+        w_hi = (196, 148, 94, 255)
+        w_light = (168, 120, 68, 255)
+        w_mid = (142, 98, 54, 255)
+        w_dark = (104, 68, 36, 255)
+        w_sh = (76, 48, 25, 255)
+        # Fill textured parchment body first
+        p_base = (224, 208, 182, 255)
+        p_warm = (218, 200, 172, 255)
+        p_hi = (232, 218, 194, 255)
+        for y in range(4, h - 4):
+            for x in range(4, w - 4):
+                # Subtle organic linen/parchment weave
+                v = (x * 13 + y * 29 + ((x ^ y) & 3)) % 17
+                if v == 0:
+                    c = p_hi
+                elif v in (1, 2, 3):
+                    c = p_warm
+                else:
+                    c = p_base
+                # Soft inner vignette near frame edge
+                d = min(x - 4, w - 5 - x, y - 4, h - 5 - y)
+                if d == 0:
+                    c = (182, 160, 130, 255)
+                elif d == 1:
+                    c = (204, 185, 156, 255)
+                px[x, y] = c
+
+        # Outer 4px textured oak frame
+        for y in range(h):
+            for x in range(w):
+                d = min(x, w - 1 - x, y, h - 1 - y)
+                if d == 0:
+                    px[x, y] = out_c
+                elif d in (1, 2, 3):
+                    grain = ((x * 7 + y * 3) if (y < 4 or y >= h - 4) else (y * 7 + x * 3)) % 7
+                    if (y < 4 or x < 4) and d == 1:
+                        px[x, y] = w_hi if grain < 5 else w_light
+                    elif (y >= h - 4 or x >= w - 4) and d == 1:
+                        px[x, y] = w_sh if grain < 5 else w_dark
+                    elif d == 2:
+                        px[x, y] = w_light if grain < 3 else w_mid
+                    else:
+                        px[x, y] = w_dark if grain < 4 else w_mid
+
+        # Dark walnut header bar (y = 4..16) with wood grain + antique brass trim line (y = 16)
+        for y in range(4, 16):
+            for x in range(4, w - 4):
+                g = (x * 5 + y * 11) % 9
+                if y == 4:
+                    px[x, y] = (114, 78, 46, 255)
+                elif y == 15:
+                    px[x, y] = (54, 34, 18, 255)
+                elif g in (0, 1):
+                    px[x, y] = (98, 66, 38, 255)
+                elif g in (2, 3, 4, 5):
+                    px[x, y] = (86, 56, 32, 255)
+                else:
+                    px[x, y] = (74, 47, 26, 255)
+        for x in range(4, w - 4):
+            px[x, 16] = (216, 178, 92, 255) if (x % 4 != 0) else (182, 142, 64, 255)
+
+        # 4 ornate antique brass corner plates with rivets
+        b_hi = (234, 200, 114, 255)
+        b_mid = (194, 152, 66, 255)
+        b_dark = (124, 90, 32, 255)
+        b_riv = (72, 48, 16, 255)
+        corners = [
+            (1, 1, 1, 1),
+            (w - 2, 1, -1, 1),
+            (1, h - 2, 1, -1),
+            (w - 2, h - 2, -1, -1),
+        ]
+        for cx, cy, sx, sy in corners:
+            for i in range(8):
+                px[cx + sx * i, cy] = b_hi if i < 5 else b_mid
+                px[cx + sx * i, cy + sy] = b_mid if i < 6 else b_dark
+                px[cx, cy + sy * i] = b_hi if i < 5 else b_mid
+                px[cx + sx, cy + sy * i] = b_mid if i < 6 else b_dark
+            px[cx + sx * 2, cy + sy * 2] = b_dark
+            px[cx + sx * 1, cy + sy * 1] = b_riv
+
+    def draw_recessed_well(px, x0: int, y0: int, w: int, h: int, bg=(206, 188, 160, 255)) -> None:
+        sh = (164, 142, 114, 255)
+        hi = (238, 226, 206, 255)
+        for y in range(y0, y0 + h):
+            for x in range(x0, x0 + w):
+                if x == x0 or y == y0:
+                    px[x, y] = sh
+                elif x == x0 + w - 1 or y == y0 + h - 1:
+                    px[x, y] = hi
+                else:
+                    px[x, y] = (bg[0] - 4, bg[1] - 4, bg[2] - 4, 255) if ((x + y) % 5 == 0) else bg
+
+    def draw_slot_box(px, x0: int, y0: int) -> None:
+        draw_recessed_well(px, x0, y0, 18, 18, bg=(186, 166, 139, 255))
+
+    def draw_gallery_frame(px, x0: int, y0: int, size: int) -> None:
+        # Carved mitered oak frame with brass corner pins
+        for y in range(y0 - 1, y0 + size + 1):
+            for x in range(x0 - 1, x0 + size + 1):
+                if x < x0 or y < y0 or x >= x0 + size or y >= y0 + size:
+                    px[x, y] = (54, 34, 18, 255)
+                else:
+                    d = min(x - x0, x0 + size - 1 - x, y - y0, y0 + size - 1 - y)
+                    if d == 0:
+                        px[x, y] = (188, 142, 88, 255) if (x - x0 < size - 1 and y - y0 < size - 1) else (92, 60, 32, 255)
+                    elif d == 1:
+                        px[x, y] = (138, 94, 52, 255)
+                    elif d == 2:
+                        px[x, y] = (72, 46, 24, 255)
+                    else:
+                        px[x, y] = (52, 36, 24, 255)
+        for bx, by in [(x0, y0), (x0 + size - 2, y0), (x0, y0 + size - 2), (x0 + size - 2, y0 + size - 2)]:
+            px[bx, by] = (232, 196, 108, 255)
+            px[bx + 1, by + 1] = (176, 136, 56, 255)
+
+    # --- 1. Easel Paint Studio GUI (310x232) ---
+    ew, eh = 310, 232
+    easel_img = Image.new("RGBA", (ew, eh), (0, 0, 0, 0))
+    epx = easel_img.load()
+    draw_wood_frame(epx, ew, eh)
+
+    # Carved walnut + brass horizontal divider above player inventory
+    for x in range(5, ew - 5):
+        epx[x, 144] = (86, 56, 32, 255)
+        epx[x, 145] = (62, 39, 21, 255)
+        epx[x, 146] = (212, 172, 86, 255) if (x % 4 != 0) else (178, 138, 60, 255)
+        epx[x, 147] = (238, 226, 206, 255)
+
+    # Recessed sections
+    draw_recessed_well(epx, 7, 20, 22, 62)     # Input/Output canvas tray
+    draw_recessed_well(epx, 30, 17, 53, 120)   # Tool rack
+    draw_recessed_well(epx, 213, 17, 92, 125)  # Color & Create inspector
+    draw_recessed_well(epx, 8, 150, 62, 74)    # Color preview & transforms
+    draw_recessed_well(epx, 71, 148, 166, 78)  # Player inventory
+
+    # Input & Output slots + brass/oak arrow
+    draw_slot_box(epx, 9, 23)
+    draw_slot_box(epx, 9, 61)
+    for y in range(44, 55):
+        epx[17, y] = (104, 68, 36, 255)
+        epx[18, y] = (146, 102, 56, 255)
+    for dy, hw in [(54, 3), (55, 2), (56, 1), (57, 0)]:
+        for x in range(17 - hw, 19 + hw):
+            epx[x, dy] = (104, 68, 36, 255) if (x == 17 - hw or x == 18 + hw) else (206, 166, 78, 255)
+
+    # Central gallery canvas frame
+    draw_gallery_frame(epx, 86, 18, 124)
+
+    # Player inventory (3x9) & hotbar (1x9) slots
+    for row in range(3):
+        for col in range(9):
+            draw_slot_box(epx, 73 + col * 18, 149 + row * 18)
+    for col in range(9):
+        draw_slot_box(epx, 73 + col * 18, 207)
+
+    save_png(easel_img, "textures/gui/easel_studio.png")
+
+    # --- 2. Admin Gallery GUI (324x224) ---
+    aw, ah = 324, 224
+    admin_img = Image.new("RGBA", (aw, ah), (0, 0, 0, 0))
+    apx = admin_img.load()
+    draw_wood_frame(apx, aw, ah)
+
+    # Search input well
+    draw_recessed_well(apx, 8, 19, 120, 18, bg=(86, 59, 36, 255))
+    # Painting list container
+    draw_recessed_well(apx, 8, 39, 179, 156, bg=(198, 178, 150, 255))
+    # Right inspector card
+    draw_recessed_well(apx, 191, 18, 127, 199, bg=(212, 195, 168, 255))
+    # Live preview gallery frame
+    draw_gallery_frame(apx, 200, 22, 108)
+
+    save_png(admin_img, "textures/gui/admin_gallery.png")
+
 
 def main() -> None:
     icon = make_mod_icon()
     blank = make_blank_canvas_item()
     painting = make_custom_painting_item()
-    make_ban_stick_item()
+    make_unfinished_painting_item()
     wood, shelf = make_easel_textures()
     make_painting_frame_texture()
     make_ornate_frames()
-    make_easel_gui_texture()
+    make_paint_icons_atlas()
+    make_studio_gui_textures()
     make_wall_placeholders()
     make_preview_sheet(icon, blank, painting, wood, shelf)
 

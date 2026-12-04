@@ -10,7 +10,7 @@
     {
       "name": "left_front_leg_upper",
       "from": [2.7, 0, 4.6],
-      "to": [4.3, 11.8, 6.4],
+      "to": [4.2, 11.8, 6.3],
       "faces": {
         "north": { "texture": "#wood" }, "east": { "texture": "#wood" },
         "south": { "texture": "#wood" }, "west": { "texture": "#wood" },
@@ -19,8 +19,8 @@
     },
     {
       "name": "right_front_leg_upper",
-      "from": [11.7, 0, 4.6],
-      "to": [13.3, 11.8, 6.4],
+      "from": [11.8, 0, 4.6],
+      "to": [13.3, 11.8, 6.3],
       "faces": {
         "north": { "texture": "#wood" }, "east": { "texture": "#wood" },
         "south": { "texture": "#wood" }, "west": { "texture": "#wood" },
@@ -29,8 +29,8 @@
     },
     {
       "name": "center_mast_upper",
-      "from": [7.2, 0, 5.1],
-      "to": [8.8, 14.8, 6.3],
+      "from": [7.2, 0, 5.0],
+      "to": [8.8, 15.2, 6.3],
       "faces": {
         "north": { "texture": "#wood" }, "east": { "texture": "#wood" },
         "south": { "texture": "#wood" }, "west": { "texture": "#wood" },
@@ -39,18 +39,38 @@
     },
     {
       "name": "upper_crossbar",
-      "from": [2.4, 10.2, 4.4],
-      "to": [13.6, 11.8, 6.6],
+      "from": [2.3, 10.3, 4.5],
+      "to": [13.7, 11.9, 6.5],
       "faces": {
         "north": { "texture": "#dark" }, "east": { "texture": "#dark" },
         "south": { "texture": "#dark" }, "west": { "texture": "#dark" },
         "up":    { "texture": "#dark" }, "down": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "upper_left_brass_cap",
+      "from": [2.6, 11.9, 4.6],
+      "to": [4.3, 12.4, 6.4],
+      "faces": {
+        "north": { "texture": "#metal" }, "east": { "texture": "#metal" },
+        "south": { "texture": "#metal" }, "west": { "texture": "#metal" },
+        "up":    { "texture": "#metal" }
+      }
+    },
+    {
+      "name": "upper_right_brass_cap",
+      "from": [11.7, 11.9, 4.6],
+      "to": [13.4, 12.4, 6.4],
+      "faces": {
+        "north": { "texture": "#metal" }, "east": { "texture": "#metal" },
+        "south": { "texture": "#metal" }, "west": { "texture": "#metal" },
+        "up":    { "texture": "#metal" }
       }
     },
     {
       "name": "top_canvas_clamp",
-      "from": [6.0, 12.2, 3.2],
-      "to": [10.0, 14.0, 6.8],
+      "from": [5.8, 13.0, 4.55],
+      "to": [10.2, 14.7, 6.7],
       "faces": {
         "north": { "texture": "#dark" }, "east": { "texture": "#dark" },
         "south": { "texture": "#dark" }, "west": { "texture": "#dark" },
@@ -58,9 +78,9 @@
       }
     },
     {
-      "name": "clamp_iron_knob",
-      "from": [7.4, 12.6, 6.8],
-      "to": [8.6, 13.6, 7.8],
+      "name": "clamp_brass_wingnut",
+      "from": [7.2, 13.4, 6.7],
+      "to": [8.8, 14.3, 7.6],
       "faces": {
         "east": { "texture": "#metal" }, "south": { "texture": "#metal" },
         "west": { "texture": "#metal" }, "up":    { "texture": "#metal" },
@@ -68,9 +88,9 @@
       }
     },
     {
-      "name": "rear_iron_hinge",
-      "from": [6.8, 7.2, 6.3],
-      "to": [9.2, 9.4, 7.6],
+      "name": "rear_brass_hinge",
+      "from": [6.8, 7.3, 6.3],
+      "to": [9.2, 9.4, 7.5],
       "faces": {
         "north": { "texture": "#metal" }, "east": { "texture": "#metal" },
         "south": { "texture": "#metal" }, "west": { "texture": "#metal" },
@@ -80,7 +100,7 @@
     {
       "name": "back_support_leg_upper",
       "from": [7.2, 0.05, 7.85],
-      "to": [8.8, 8.2, 9.45],
+      "to": [8.8, 8.2, 9.35],
       "rotation": { "origin": [8, 0, 8.7], "axis": "x", "angle": -22.5 },
       "faces": {
         "north": { "texture": "#wood" }, "east": { "texture": "#wood" },

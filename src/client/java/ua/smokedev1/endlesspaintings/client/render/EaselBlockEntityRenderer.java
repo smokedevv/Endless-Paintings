@@ -51,27 +51,35 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 			return;
 		}
 		boolean isPainted = displayed.is(ModItems.CUSTOM_PAINTING);
-		boolean isBlank = displayed.is(ModItems.BLANK_CANVAS);
+		boolean isBlank = displayed.is(ModItems.BLANK_CANVAS) || displayed.is(ModItems.UNFINISHED_PAINTING);
 		if (!isPainted && !isBlank) {
 			return;
 		}
 
+		// Privacy check: unauthorized viewers NEVER see WIP sketches or finished art on a private/trusted easel!
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		boolean canSeeArt = mc.player != null && be.canViewerSeeArtwork(mc.player.getUUID(), mc.player.hasPermissions(2));
+		var draft = canSeeArt ? EndlessPaintingsClient.getDraftCache().get(be.getBlockPos()) : null;
+
 		Direction facing = state.hasProperty(EaselBlock.FACING) ? state.getValue(EaselBlock.FACING) : Direction.NORTH;
 
-		float w = 0.70F;
-		float h = 0.70F;
+		float w = 0.56F;
+		float h = 0.56F;
 		PaintingData data = null;
-		if (isPainted) {
+		if (isPainted && canSeeArt) {
 			data = displayed.get(ModDataComponents.PAINTING_DATA);
 			if (data != null) {
-				float aspect = (float) data.widthBlocks() / (float) data.heightBlocks();
-				if (aspect >= 1.0F) {
-					w = MAX_CANVAS_W;
-					h = Math.max(0.32F, Math.min(MAX_CANVAS_H, w / aspect));
-				} else {
-					h = MAX_CANVAS_H;
-					w = Math.max(0.32F, Math.min(MAX_CANVAS_W, h * aspect));
-				}
+				w = easelWidthForBlocks(data.widthBlocks());
+				h = easelHeightForBlocks(data.heightBlocks());
+			}
+		} else if (draft != null) {
+			w = easelWidthForBlocks(draft.size().width());
+			h = easelHeightForBlocks(draft.size().height());
+		} else if (displayed.is(ModItems.UNFINISHED_PAINTING)) {
+			PaintingData wip = displayed.get(ModDataComponents.PAINTING_DATA);
+			if (wip != null) {
+				w = easelWidthForBlocks(wip.widthBlocks());
+				h = easelHeightForBlocks(wip.heightBlocks());
 			}
 		}
 
@@ -84,10 +92,10 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		poseStack.translate(0.5, 0.0, 0.5);
 		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - facing.toYRot()));
 
-		// Position canvas resting on the shelf (y = SHELF_TOP_Y) just in front of front rails (z = 4.5/16 -> -0.22 in centered coords)
+		// Position canvas resting on the shelf (y = SHELF_TOP_Y) cleanly in front of uprights & top clamp
 		float halfW = w * 0.5F;
 		float halfH = h * 0.5F;
-		poseStack.translate(0.0, SHELF_TOP_Y + halfH, -0.235);
+		poseStack.translate(0.0, SHELF_TOP_Y + halfH, -0.245);
 
 		PoseStack.Pose pose = poseStack.last();
 		float halfD = CANVAS_THICKNESS * 0.5F;
@@ -102,11 +110,15 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		float innerH = Math.max(0.1F, h - FRAME_BORDER * 2.0F);
 		float zSurface = -halfD - 0.002F;
 
-		if (isBlank || data == null) {
+		if (!canSeeArt || (isBlank && draft == null) || (isPainted && data == null)) {
 			VertexConsumer blankVc = buffer.getBuffer(RenderType.entitySolid(BLANK_LINEN_TEXTURE));
 			// Crop inner linen region of blank_canvas.png (pixels 3..13 of 16)
 			quadOutward(pose, blankVc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, zSurface,
 					0.20F, 0.80F, 0.20F, 0.80F, light);
+		} else if (isBlank && draft != null) {
+			VertexConsumer draftVc = buffer.getBuffer(RenderType.entitySolid(draft.textureId()));
+			quadOutward(pose, draftVc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, zSurface,
+					0.0F, 1.0F, 0.0F, 1.0F, light);
 		} else {
 			ClientImageManager.ResolvedTexture resolved = EndlessPaintingsClient.getImageManager().resolveForRender(data.hash());
 			if (resolved.state() == ClientImageManager.State.READY && data.fitMode() == FitMode.CONTAIN) {
@@ -186,6 +198,24 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		v(pose, vc, halfW, -halfH, zFront, 0.125F, 1.0F, 1, 0, 0, light);
 		v(pose, vc, halfW, halfH, zFront, 0.125F, 0.0F, 1, 0, 0, light);
 		v(pose, vc, halfW, halfH, zBack, 0.0F, 0.0F, 1, 0, 0, light);
+	}
+
+	private static float easelWidthForBlocks(int blocks) {
+		return switch (blocks) {
+			case 1 -> 0.50F;
+			case 2 -> 0.78F;
+			case 3 -> 1.04F;
+			default -> 1.28F;
+		};
+	}
+
+	private static float easelHeightForBlocks(int blocks) {
+		return switch (blocks) {
+			case 1 -> 0.50F;
+			case 2 -> 0.76F;
+			case 3 -> 1.00F;
+			default -> 1.18F;
+		};
 	}
 
 	private static void quadOutward(PoseStack.Pose pose, VertexConsumer vc, float x0, float x1, float y0, float y1, float z,

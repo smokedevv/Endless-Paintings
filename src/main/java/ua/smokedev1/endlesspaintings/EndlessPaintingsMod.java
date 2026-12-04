@@ -54,9 +54,8 @@ public final class EndlessPaintingsMod implements ModInitializer {
 
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> worldStorage = null);
 
-		LOGGER.info("Endless Paintings initialized (maxDownload={} B, maxOutputSide={} px, createPermission={})",
-				serverConfig.maxDownloadBytes(),
-				serverConfig.maxOutputSide(),
+		LOGGER.info("Endless Paintings initialized (diskQuota={} MiB, createPermission={})",
+				serverConfig.diskQuotaBytes() / (1024L * 1024L),
 				serverConfig.createPermission());
 	}
 

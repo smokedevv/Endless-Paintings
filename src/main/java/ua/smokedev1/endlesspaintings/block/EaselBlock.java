@@ -46,22 +46,50 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 
 	private static final Map<Direction, VoxelShape> LOWER_COLLISION = buildRotatedShapes(
 			Shapes.or(
-					Block.box(3.0, 0.0, 4.5, 13.0, 16.0, 6.5),   // front A-frame legs
-					Block.box(1.5, 11.5, 2.5, 14.5, 13.5, 7.0),  // paint shelf
-					// Stair-stepped diagonal back tripod leg (-22.5 deg)
-					Block.box(7.0, 0.0, 12.6, 9.0, 4.0, 15.8),
-					Block.box(7.0, 4.0, 11.0, 9.0, 8.0, 14.2),
-					Block.box(7.0, 8.0, 9.4, 9.0, 12.0, 12.6),
-					Block.box(7.0, 12.0, 7.8, 9.0, 16.0, 11.0)
+					// Front splayed walnut feet + brass ferrules
+					Block.box(2.2, 0.0, 4.1, 4.6, 1.8, 6.8),
+					Block.box(11.4, 0.0, 4.1, 13.8, 1.8, 6.8),
+					// Open-frame front legs (real air gap between legs!)
+					Block.box(2.7, 1.8, 4.6, 4.2, 16.0, 6.3),
+					Block.box(11.8, 1.8, 4.6, 13.3, 16.0, 6.3),
+					// Lower stretcher crossbar & center mast
+					Block.box(4.2, 3.6, 4.85, 11.8, 5.1, 6.05),
+					Block.box(7.2, 5.1, 5.0, 8.8, 16.0, 6.3),
+					// Under-shelf artist supply drawer + side brackets
+					Block.box(2.8, 9.6, 2.6, 13.2, 11.6, 6.2),
+					// Paint shelf tray + front catch-lip + paint jar
+					Block.box(0.7, 11.6, 1.7, 15.3, 13.4, 6.8),
+					Block.box(0.7, 13.4, 1.7, 15.3, 14.1, 2.4),
+					Block.box(13.1, 13.4, 2.5, 14.7, 15.0, 4.0),
+					// Brass folding stay bar
+					Block.box(7.65, 4.1, 6.05, 8.35, 4.75, 13.1),
+					// Rear foot pad + ferrule
+					Block.box(6.8, 0.0, 13.6, 9.2, 1.7, 15.9),
+					// Precision 6-step diagonal back leg (-22.5 deg around [8, 0, 14.9])
+					Block.box(7.2, 1.7, 12.6, 8.8, 4.0, 14.8),
+					Block.box(7.2, 4.0, 11.4, 8.8, 6.5, 13.8),
+					Block.box(7.2, 6.5, 10.3, 8.8, 9.0, 12.7),
+					Block.box(7.2, 9.0, 9.3, 8.8, 11.5, 11.7),
+					Block.box(7.2, 11.5, 8.2, 8.8, 14.0, 10.6),
+					Block.box(7.2, 14.0, 7.4, 8.8, 16.0, 9.7)
 			)
 	);
 	private static final Map<Direction, VoxelShape> UPPER_COLLISION = buildRotatedShapes(
 			Shapes.or(
-					Block.box(3.0, 0.0, 4.5, 13.0, 12.0, 6.5),   // upper front frame
-					Block.box(6.5, 12.0, 3.5, 9.5, 14.0, 7.0),   // top clamp
-					// Stair-stepped upper diagonal back leg strut
-					Block.box(7.0, 0.0, 6.8, 9.0, 4.0, 9.6),
-					Block.box(7.0, 4.0, 5.5, 9.0, 8.0, 8.0)
+					// Upper front uprights + brass caps
+					Block.box(2.7, 0.0, 4.6, 4.2, 12.4, 6.3),
+					Block.box(11.8, 0.0, 4.6, 13.3, 12.4, 6.3),
+					// Center mast + upper walnut rail
+					Block.box(7.2, 0.0, 5.0, 8.8, 15.2, 6.3),
+					Block.box(2.3, 10.3, 4.5, 13.7, 11.9, 6.5),
+					// Top canvas clamp + rear brass wingnut
+					Block.box(5.8, 13.0, 4.55, 10.2, 14.7, 7.6),
+					// Rear brass hinge
+					Block.box(6.8, 7.3, 6.3, 9.2, 9.4, 7.5),
+					// Precision 3-step upper diagonal back leg (-22.5 deg around [8, 0, 8.7])
+					Block.box(7.2, 0.0, 6.9, 8.8, 2.5, 9.2),
+					Block.box(7.2, 2.5, 6.0, 8.8, 5.0, 8.2),
+					Block.box(7.2, 5.0, 5.2, 8.8, 7.5, 7.5)
 			)
 	);
 	// Unified full-easel selection outline (highlights both halves as one piece from either half!)
@@ -134,6 +162,12 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 		level.setBlock(above, state
 				.setValue(HALF, DoubleBlockHalf.UPPER)
 				.setValue(WATERLOGGED, aboveFluid.getType() == Fluids.WATER), Block.UPDATE_ALL);
+		if (!level.isClientSide && placer instanceof Player player) {
+			BlockEntity be = level.getBlockEntity(pos);
+			if (be instanceof EaselBlockEntity easel) {
+				easel.setOwner(player);
+			}
+		}
 	}
 
 	@Override
@@ -214,7 +248,18 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 			BlockPos basePos = state.getValue(HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos;
 			BlockEntity be = level.getBlockEntity(basePos);
 			if (be instanceof EaselBlockEntity easel) {
+				if (!easel.canAccess(player)) {
+					player.displayClientMessage(
+							net.minecraft.network.chat.Component.translatable("message.endless_paintings.easel_private")
+									.withStyle(net.minecraft.ChatFormatting.RED),
+							true
+					);
+					return InteractionResult.FAIL;
+				}
 				player.openMenu(easel);
+				if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
+					ua.smokedev1.endlesspaintings.network.ModNetworking.sendDraftToPlayer(sp, easel);
+				}
 			}
 		}
 		return InteractionResult.sidedSuccess(level.isClientSide);
@@ -226,6 +271,7 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 			if (state.getValue(HALF) == DoubleBlockHalf.LOWER) {
 				BlockEntity be = level.getBlockEntity(pos);
 				if (be instanceof EaselBlockEntity easel) {
+					easel.flushDraftAndClearOnBreak();
 					Containers.dropContents(level, pos, easel);
 					level.updateNeighbourForOutputSignal(pos, this);
 				}

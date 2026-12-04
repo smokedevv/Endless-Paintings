@@ -28,7 +28,6 @@ import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.data.FitMode;
 import ua.smokedev1.endlesspaintings.data.FrameStyle;
 import ua.smokedev1.endlesspaintings.data.PaintingData;
-import ua.smokedev1.endlesspaintings.item.BanStickItem;
 import ua.smokedev1.endlesspaintings.item.PaintingFrameItem;
 import ua.smokedev1.endlesspaintings.registry.ModDataComponents;
 import ua.smokedev1.endlesspaintings.registry.ModEntities;
@@ -192,7 +191,13 @@ public final class CustomPaintingEntity extends HangingEntity {
 		if (brokenEntity instanceof Player player && player.hasInfiniteMaterials()) {
 			return;
 		}
-		this.spawnAtLocation(createItemStack());
+		FrameStyle appliedFrame = getFrameStyle();
+		ItemStack paintingStack = createItemStackWithFrame(FrameStyle.OAK);
+		this.spawnAtLocation(paintingStack);
+		net.minecraft.world.item.Item frameItem = frameItemFor(appliedFrame);
+		if (frameItem != null) {
+			this.spawnAtLocation(new ItemStack(frameItem));
+		}
 	}
 
 	@Override
@@ -205,7 +210,8 @@ public final class CustomPaintingEntity extends HangingEntity {
 		ItemStack stack = player.getItemInHand(hand);
 		if (stack.getItem() instanceof PaintingFrameItem frameItem) {
 			FrameStyle next = frameItem.getStyle();
-			if (getFrameStyle() == next) {
+			FrameStyle prev = getFrameStyle();
+			if (prev == next) {
 				return InteractionResult.PASS;
 			}
 			if (!this.level().isClientSide) {
@@ -213,26 +219,18 @@ public final class CustomPaintingEntity extends HangingEntity {
 				this.playSound(next.isMetallic() ? SoundEvents.ARMOR_EQUIP_GOLD.value() : SoundEvents.ITEM_FRAME_ADD_ITEM, 0.85F, 1.0F);
 				if (!player.hasInfiniteMaterials()) {
 					stack.shrink(1);
+					net.minecraft.world.item.Item prevItem = frameItemFor(prev);
+					if (prevItem != null) {
+						ItemStack returned = new ItemStack(prevItem);
+						if (!player.getInventory().add(returned)) {
+							this.spawnAtLocation(returned);
+						}
+					}
 				}
 			}
 			return InteractionResult.sidedSuccess(this.level().isClientSide);
 		}
-		if (!stack.is(ModItems.BAN_STICK)) {
-			return super.interact(player, hand);
-		}
-		if (!this.level().isClientSide && player instanceof ServerPlayer serverPlayer) {
-			if (serverPlayer.isShiftKeyDown()) {
-				if (serverPlayer.hasPermissions(EndlessPaintingsMod.getServerConfig().adminPermissionLevel())) {
-					BanStickItem.toggleMode(stack, serverPlayer);
-				} else {
-					serverPlayer.displayClientMessage(net.minecraft.network.chat.Component.translatable("error.endless_paintings.no_permission")
-							.withStyle(net.minecraft.ChatFormatting.RED), true);
-				}
-			} else {
-				BanStickItem.applyToHash(serverPlayer, stack, getPaintingHash());
-			}
-		}
-		return InteractionResult.sidedSuccess(this.level().isClientSide);
+		return super.interact(player, hand);
 	}
 
 	@Override
@@ -244,6 +242,30 @@ public final class CustomPaintingEntity extends HangingEntity {
 		ItemStack stack = new ItemStack(ModItems.CUSTOM_PAINTING, 1);
 		stack.set(ModDataComponents.PAINTING_DATA, getPaintingData());
 		return stack;
+	}
+
+	private ItemStack createItemStackWithFrame(FrameStyle style) {
+		PaintingData cur = getPaintingData();
+		PaintingData copy = PaintingData.sanitized(
+				cur.hash(), cur.widthBlocks(), cur.heightBlocks(), cur.fitMode(),
+				cur.title(), cur.authorUuid(), cur.authorName(),
+				cur.cropU0(), cur.cropV0(), cur.cropU1(), cur.cropV1(), style
+		);
+		ItemStack stack = new ItemStack(ModItems.CUSTOM_PAINTING, 1);
+		stack.set(ModDataComponents.PAINTING_DATA, copy);
+		return stack;
+	}
+
+	private static @Nullable net.minecraft.world.item.Item frameItemFor(FrameStyle style) {
+		if (style == null) return null;
+		return switch (style) {
+			case OAK -> null; // Built-in default wooden frame
+			case DARK_OAK -> ModItems.DARK_OAK_FRAME;
+			case IRON -> ModItems.IRON_FRAME;
+			case GOLD -> ModItems.GOLD_FRAME;
+			case COPPER -> ModItems.COPPER_FRAME;
+			case NETHERITE -> ModItems.NETHERITE_FRAME;
+		};
 	}
 
 	@Override

@@ -27,11 +27,15 @@ public enum FrameStyle implements StringRepresentable {
 	private final String id;
 	private final boolean metallic;
 	private final ResourceLocation texture;
+	private final ResourceLocation stripTexture;
+	private final ResourceLocation cornerTexture;
 
 	FrameStyle(String id, boolean metallic) {
 		this.id = id;
 		this.metallic = metallic;
 		this.texture = EndlessPaintingsMod.id("textures/entity/frame_" + id + ".png");
+		this.stripTexture = EndlessPaintingsMod.id("textures/entity/frame_" + id + "_strip.png");
+		this.cornerTexture = EndlessPaintingsMod.id("textures/entity/frame_" + id + "_corner.png");
 	}
 
 	@Override
@@ -45,6 +49,14 @@ public enum FrameStyle implements StringRepresentable {
 
 	public ResourceLocation texture() {
 		return texture;
+	}
+
+	public ResourceLocation stripTexture() {
+		return stripTexture;
+	}
+
+	public ResourceLocation cornerTexture() {
+		return cornerTexture;
 	}
 
 	public String translationKey() {
