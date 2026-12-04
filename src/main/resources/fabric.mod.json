@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "endless_paintings",
+  "version": "${version}",
+  "name": "Endless Paintings",
+  "description": "Craft blank canvases and paint custom images on an easel with server-side safety and validation.",
+  "authors": [
+    "smokedev1"
+  ],
+  "license": "MIT",
+  "icon": "assets/endless_paintings/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "ua.smokedev1.endlesspaintings.EndlessPaintingsMod"
+    ],
+    "client": [
+      "ua.smokedev1.endlesspaintings.client.EndlessPaintingsClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

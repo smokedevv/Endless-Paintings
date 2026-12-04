@@ -3,7 +3,7 @@
 > Живий звіт прогресу проєкту. Оновлюється після кожних воріт.
 
 ## Поточний стан
-- **Активна фаза:** Фаза 1 — Каркас (**Ворота 0 ПРОЙДЕНО** з умовами; правки внесено до `DESIGN.md`, `THREAT_MODEL.md`, `MECHANICS_CHECKLIST.md`).
+- **Активна фаза:** Фаза 1 завершена (**Ворота 1 ПРОЙДЕНО**); готовий до переходу у **Фазу 2 (Ядро)**.
 - **Маркери `// UNVERIFIED` у коді:** 0.
 - **Зовнішні залежності (крім Fabric API):** 0 (Mod Menu не додається).
 - **Кількість Mixin-ів:** 0.
@@ -14,9 +14,9 @@
 
 | Фаза | Назва | Статус | Коміт | Примітки |
 |---|---|---|---|---|
-| **Фаза 0** | Проєктування (`DESIGN.md`, `THREAT_MODEL.md`, чек-лист) | ✅ Пройдено | *(коміт Gate 0)* | Метадані (`endless_paintings`, `ua.smokedev1`, `smokedev1`, `MIT`) та всі 3 умови + вимоги до іконок внесено |
-| **Фаза 1** | Каркас (Loom, Java 21, MC 1.21.1, Mojang+Parchment) | 🔵 В роботі | — | — |
-| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг) | ⬜ Не розпочато | — | — |
+| **Фаза 0** | Проєктування (`DESIGN.md`, `THREAT_MODEL.md`, чек-лист) | ✅ Пройдено | `3a5b92b` | Метадані (`endless_paintings`, `ua.smokedev1`, `smokedev1`, `MIT`) та всі 3 умови + вимоги до іконок внесено |
+| **Фаза 1** | Каркас (Loom, Java 21, MC 1.21.1, Mojang+Parchment) | ✅ Пройдено | *(коміт Gate 1)* | `build` OK, `runServer` OK, `runClient` OK; `endless_paintings 0.1.0` у списку |
+| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг) | ⬜ Наступна | — | — |
 | **Фаза 3** | Конвеєр зображень + атакуючі JUnit-тести | ⬜ Не розпочато | — | — |
 | **Фаза 4** | Мережа, чанки, токени, rate-limit, тести пакетів | ⬜ Не розпочато | — | — |
 | **Фаза 5** | Клієнт (GUI, піксель-арт, рендер, кеш, скриншоти) | ⬜ Не розпочато | — | — |
@@ -40,3 +40,12 @@
   1. `mod_id` (`endless_paintings`?), Java `group` / пакет, ім'я автора, ліцензія (`MIT`?).
   2. Підтвердження списку 8 розмірів (`1x1, 2x1, 1x2, 2x2, 3x2, 4x3, 3x3, 4x4`) та 3 рецептів (Пуста картина, Мольберт, Стирання).
   3. Чи потрібна опціональна підтримка Mod Menu (тільки `compileOnly`/інтеграція екрана клієнтського конфігу), чи залишаємо строго тільки Fabric API без жодних додаткових бібліотек.
+
+### Чекпоінт 1 (2026-12-04) — Фаза 1: Каркас (ВОРОТА 1 ПРОЙДЕНО)
+- **Версії (перевірені напряму з `meta.fabricmc.net` та `maven.fabricmc.net`):**
+  - Minecraft `1.21.1`, Parchment `2024.11.17`, Fabric Loader `0.20.1`, Fabric API `0.116.19+1.21.1`, Fabric Loom `1.10.5`, Gradle `8.14.2`, Java `21` (`temurin-21.0.12`).
+- **Створені файли:** `settings.gradle`, `gradle.properties`, `build.gradle`, `gradlew`, `gradlew.bat`, `gradle/wrapper/*`, `LICENSE`, `fabric.mod.json`, `EndlessPaintingsMod.java`, `ServerConfig.java`, `EndlessPaintingsClient.java`, `ClientConfig.java`, `tools/make_assets.py`, `assets/endless_paintings/icon.png` (128×128).
+- **Верифікація:**
+  - `.\gradlew.bat build --no-daemon` → `BUILD SUCCESSFUL` (exit 0).
+  - `runServer` → `- endless_paintings 0.1.0`, `Endless Paintings initialized (...)`, `Done (1.280s)!`, чистий `stop` (exit 0).
+  - `runClient` → `- endless_paintings 0.1.0`, `Endless Paintings initialized (...)`, `Endless Paintings client initialized (...)`, `Reloading ResourceManager: ..., endless_paintings, ...`, `Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas` (без помилок).
