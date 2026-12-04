@@ -130,5 +130,8 @@ public final class EaselMenu extends AbstractContainerMenu {
 	public void removed(Player player) {
 		super.removed(player);
 		this.container.stopOpen(player);
+		if (!player.level().isClientSide) {
+			ua.smokedev1.endlesspaintings.network.ModNetworking.invalidateTokensForPlayer(player.getUUID());
+		}
 	}
 }

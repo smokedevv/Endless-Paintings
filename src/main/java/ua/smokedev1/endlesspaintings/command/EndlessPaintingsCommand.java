@@ -126,6 +126,8 @@ public final class EndlessPaintingsCommand {
 			source.sendFailure(Component.literal("Invalid SHA-256 hash: " + hashInput));
 			return 0;
 		}
+		ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
+				source.getServer(), hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_BANNED);
 		source.sendSuccess(() -> Component.literal("Banned painting hash " + hash.substring(0, 12) + "..."), true);
 		return 1;
 	}
@@ -141,6 +143,8 @@ public final class EndlessPaintingsCommand {
 			source.sendFailure(Component.literal("Hash was not banned or invalid: " + hashInput));
 			return 0;
 		}
+		ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
+				source.getServer(), hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_AVAILABLE);
 		source.sendSuccess(() -> Component.literal("Unbanned painting hash " + hash.substring(0, 12) + "..."), true);
 		return 1;
 	}

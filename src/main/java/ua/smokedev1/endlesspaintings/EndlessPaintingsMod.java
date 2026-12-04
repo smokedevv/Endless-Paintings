@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import ua.smokedev1.endlesspaintings.command.EndlessPaintingsCommand;
 import ua.smokedev1.endlesspaintings.config.ServerConfig;
 import ua.smokedev1.endlesspaintings.image.WorldImageStorage;
+import ua.smokedev1.endlesspaintings.network.ModNetworking;
 import ua.smokedev1.endlesspaintings.registry.ModBlockEntities;
 import ua.smokedev1.endlesspaintings.registry.ModBlocks;
 import ua.smokedev1.endlesspaintings.registry.ModCreativeTabs;
@@ -41,6 +42,7 @@ public final class EndlessPaintingsMod implements ModInitializer {
 		ModEntities.init();
 		ModMenus.init();
 		ModCreativeTabs.init();
+		ModNetworking.init();
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				EndlessPaintingsCommand.register(dispatcher));
