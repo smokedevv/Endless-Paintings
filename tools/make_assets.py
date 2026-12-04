@@ -9,7 +9,7 @@ Strict rules:
 """
 
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ASSETS_DIR = REPO_ROOT / "src" / "main" / "resources" / "assets" / "endless_paintings"
@@ -20,9 +20,9 @@ PALETTE = {
     ".": (0, 0, 0, 0),            # transparent
     # Warm oak wood (outline -> dark -> mid -> light -> highlight)
     "o": (59, 40, 24, 255),       # #3B2818 dark umber outline (never pure black)
-    "w": (107, 73, 42, 255),      # #6B492A dark oak shadow
+    "w": (107, 73, 42, 255),      # #6B492A dark oak grain / shadow
     "W": (146, 104, 62, 255),     # #92683E mid oak
-    "l": (179, 134, 86, 255),     # #B38656 light oak
+    "l": (179, 134, 86, 255),     # #B38656 light oak grain
     "h": (205, 165, 114, 255),    # #CDA572 oak highlight bevel
     # Unbleached linen canvas
     "c": (232, 223, 206, 255),    # #E8DFCE warm linen
@@ -33,10 +33,11 @@ PALETTE = {
     "b": (132, 169, 186, 255),    # #84A9BA dusty sky blue
     "B": (106, 144, 164, 255),    # #6A90A4 deeper sky
     "y": (232, 193, 112, 255),    # #E8C170 warm ochre sun / paint
+    "Y": (204, 159, 78, 255),     # #CC9F4E deeper ochre
     "g": (109, 140, 84, 255),     # #6D8C54 sage hill / paint
     "G": (82, 110, 64, 255),      # #526E40 deep moss hill
-    "r": (176, 86, 66, 255),      # #B05642 terracotta paint dab / roof
-    "m": (166, 162, 152, 255),    # #A6A298 pewter brush ferrule / tack
+    "r": (176, 86, 66, 255),      # #B05642 terracotta paint
+    "R": (144, 64, 48, 255),      # #904030 deeper terracotta
 }
 
 
@@ -65,7 +66,10 @@ def save_png(img: Image.Image, rel_path: str) -> Path:
 def make_mod_icon() -> Image.Image:
     """
     16x16 logical pixel-art easel + framed canvas with warm landscape, scaled x8 -> 128x128.
-    No text; clear silhouette at 32x32, 64x64, and 128x128.
+    Reworked per user feedback:
+    - Thicker, symmetric oak easel legs.
+    - Clean wooden ledge under the canvas (removed stray red/blue pixels).
+    - No text; crisp silhouette at 32x32, 64x64, and 128x128.
     """
     grid = [
         "......oooo......",
@@ -76,14 +80,14 @@ def make_mod_icon() -> Image.Image:
         ".ohsbbbyybBbbwo.",
         ".ohsbbbbbggbbwo.",
         ".ohsgggGgggggwo.",
-        ".ohsGGgGGrGGGwo.",
+        ".ohsGGgGGgGGGwo.",
         ".oowwwwwwwwwwwo.",
         ".ooohhhhhhhhwoo.",
-        "..ooWWmroWWWoo..",
-        "...oWho..oWho...",
+        ".ooWWWWWWWWWWoo.",
+        "..ooWWo..oWWoo..",
         "..oWho....oWho..",
-        "..oWo......oWo..",
-        "..oo........oo..",
+        ".oWho......oWho.",
+        ".ooo........ooo.",
     ]
     icon = render_grid(grid, scale=8)
     save_png(icon, "icon.png")
@@ -102,7 +106,7 @@ def make_blank_canvas_item() -> Image.Image:
         ".olsCccCccCcswo.",
         ".olscCccCcCcswo.",
         ".olsCccCccCcswo.",
-        ".olscCcCccCcswo.",
+        ".olscCccCccCswo.",
         ".olsCccCccCcswo.",
         ".olscCccCcCcswo.",
         ".olsssssssssswo.",
@@ -117,26 +121,45 @@ def make_blank_canvas_item() -> Image.Image:
 
 def make_custom_painting_item() -> Image.Image:
     """
-    16x16 Custom Painting (generic framed canvas without specific image content):
-    richer double-bevel oak gallery frame with corner miters and warm linen center.
+    16x16 Custom Painting: instantly distinguishable from Blank Canvas at 16x16!
+    Gallery oak frame + painted landscape hint (dusty blue sky, ochre sun, rolling sage/moss hill).
     """
     grid = [
         "oooooooooooooooo",
         "ohhhhhhhhhhhhhwo",
         "ohlWWWWWWWWWWlwo",
         "ohWooooooooooWwo",
-        "ohWottttttttsWwo",
-        "ohWotcCcCccCsWwo",
-        "ohWotCcCccCcsWwo",
-        "ohWotcCccCcCsWwo",
-        "ohWotCcCccCcsWwo",
-        "ohWotcCcCccCsWwo",
-        "ohWotCcCccCcsWwo",
-        "ohWosssssssssWwo",
+        "ohWoBBbbbybBWoWo",
+        "ohWobbbbyybBWoWo",
+        "ohWobbbbbbbbWoWo",
+        "ohWobbbbgggGWoWo",
+        "ohWoggGggggGWoWo",
+        "ohWoGGgGGrGGWoWo",
+        "ohWoGGGGGGGGWoWo",
         "ohWooooooooooWwo",
         "ohwWWWWWWWWWWwwo",
         "owwwwwwwwwwwwwwo",
         "oooooooooooooooo",
+        "................",
+    ]
+    # Normalize right inner frame column cleanly (16 chars each)
+    grid = [
+        "oooooooooooooooo",
+        "ohhhhhhhhhhhhhwo",
+        "ohlWWWWWWWWWWlwo",
+        "ohWooooooooooWwo",
+        "ohWoBBbbybbBoWwo",
+        "ohWobbbyybbboWwo",
+        "ohWobbbbbbbboWwo",
+        "ohWobbbbggGBoWwo",
+        "ohWoggGggggGoWwo",
+        "ohWoGGgGGrGGoWwo",
+        "ohWoGGGGGGGGoWwo",
+        "ohWooooooooooWwo",
+        "ohwWWWWWWWWWWwwo",
+        "owwwwwwwwwwwwwwo",
+        "oooooooooooooooo",
+        "................",
     ]
     img = render_grid(grid)
     save_png(img, "textures/item/custom_painting.png")
@@ -144,42 +167,47 @@ def make_custom_painting_item() -> Image.Image:
 
 
 def make_easel_textures() -> tuple[Image.Image, Image.Image]:
-    """16x16 artisanal oak wood grain & paint-dabbed shelf textures for the Easel block."""
+    """
+    16x16 artisanal oak wood grain & organic paint-smeared shelf textures for the Easel block.
+    Reworked per user feedback:
+    - easel_wood.png: crisp directional vertical wood grain fibers in 3 oak tones (no blotchy dirt spots).
+    - easel_shelf.png: organic, varied-size overlapping paint smears & dabs over wood grain (no uniform grid).
+    """
     wood_grid = [
-        "hllWlhhllWllhllw",
-        "llWWllhllWWlllWw",
-        "lWWWlWllWWlWlWWw",
-        "WWWWWWWWWWlWWWWW",
-        "wWWwWWwWWWWwWWww",
-        "hllWlhhllWllhllw",
-        "llWWllhllWWlllWw",
-        "lWWWlWllWWlWlWWw",
-        "WWWWWWWWWWlWWWWW",
-        "wWWwWWwWWWWwWWww",
-        "hllWlhhllWllhllw",
-        "llWWllhllWWlllWw",
-        "lWWWlWllWWlWlWWw",
-        "WWWWWWWWWWlWWWWW",
-        "wWWwWWwWWWWwWWww",
-        "wwwwowwwwwowwwww",
+        "hWllWlWWwWllWlWw",
+        "hWllWlWWwWllWlWw",
+        "hWlWWlWwwWllWWlw",
+        "hWlWWlWWwWlWWllw",
+        "hWllWWlWwWllWlWw",
+        "hWllWlWWwWllWlWw",
+        "hWlWWlWWwWlWWlWw",
+        "hWWlWlWwwWllWWlw",
+        "hWllWlWWwWllWlWw",
+        "hWllWWlWwWlWWllw",
+        "hWlWWlWWwWllWlWw",
+        "hWllWlWwwWllWlWw",
+        "hWllWlWWwWlWWlWw",
+        "hWlWWlWWwWllWWlw",
+        "hWllWlWWwWllWlWw",
+        "wwwwwwwwwwwwwwww",
     ]
     shelf_grid = [
         "hhhhhhhhhhhhhhhw",
-        "hllWWllWWllWWllw",
-        "lWWrrWWggWWyyWWw",
-        "lWWrrWWggWWyyWWw",
-        "WWWWWWWWWWWWWWww",
-        "wWWwWWbBWWWwWWww",
-        "wWWwWWbBWWWwWWww",
-        "WWWWWWWWWWWWWWww",
-        "hllWlhhllWllhllw",
-        "llWWllhllWWlllWw",
-        "lWWWlWllWWlWlWWw",
-        "WWWWWWWWWWlWWWWW",
-        "wWWwWWwWWWWwWWww",
-        "lWWWlWllWWlWlWWw",
-        "wWWwWWwWWWWwWWww",
-        "wwwwowwwwwowwwww",
+        "hWllWlWWwWllWlWw",
+        "hWrrRWWggGWlWWlw",
+        "hrrRRrWgggGWWyYw",
+        "hWrrrRWWggWyyyYw",
+        "hWlRWWbBWgWWyyWw",
+        "hWllWbbBWWllWlWw",
+        "hWllWbbbBWlWWlWw",
+        "hWlWWlbbWrrlWWlw",
+        "hWllWlWWwRrlWlWw",
+        "hWllWWlWwWllWlWw",
+        "hWlWWlWWwWggWlWw",
+        "hWllWlWwwWgGWlWw",
+        "hWllWlWWwWlWWlWw",
+        "hWlWWlWWwWllWWlw",
+        "wwwwwwwwwwwwwwww",
     ]
     wood = render_grid(wood_grid)
     shelf = render_grid(shelf_grid)
@@ -189,21 +217,21 @@ def make_easel_textures() -> tuple[Image.Image, Image.Image]:
 
 
 def make_painting_frame_texture() -> Image.Image:
-    """16x16 oak frame & backplank texture for CustomPaintingEntity."""
+    """16x16 oak frame & backplank texture for CustomPaintingEntity with directional wood grain."""
     grid = [
         "ohhhhhhhhhhhhhwo",
         "ohlWWWWWWWWWWlwo",
         "ohWwwwwwwwwwwWwo",
-        "ohWwWWWWWWWWwWwo",
-        "ohWwWllWWllWwWwo",
-        "ohWwWWWWWWWWwWwo",
-        "ohWwWwwWWwwWwWwo",
-        "ohWwWWWWWWWWwWwo",
-        "ohWwWllWWllWwWwo",
-        "ohWwWWWWWWWWwWwo",
-        "ohWwWwwWWwwWwWwo",
-        "ohWwWWWWWWWWwWwo",
-        "ohWwWllWWllWwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWlWWwwWlwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWlWWwwWlwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWllWWwWlwWwo",
+        "ohWwWlWWwwWlwWwo",
+        "ohWwWllWWwWlwWwo",
         "ohWwwwwwwwwwwWwo",
         "ohwWWWWWWWWWWwwo",
         "owwwwwwwwwwwwwwo",
@@ -215,14 +243,13 @@ def make_painting_frame_texture() -> Image.Image:
 
 def make_preview_sheet(icon: Image.Image, blank: Image.Image, painting: Image.Image, wood: Image.Image, shelf: Image.Image) -> Path:
     """
-    Create a clean visual inspection sheet:
-    Row 1: Mod icon at 128x128 (actual / x8 of 16x16), 64x64, 32x32, 16x16.
+    Visual inspection sheet:
+    Row 1: Mod icon at 128x128, 64x64, 32x32, 16x16.
     Row 2: Blank Canvas, Custom Painting, Easel Wood, Easel Shelf at x8 (128x128) + actual 16x16 beside each.
     """
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
     sheet = Image.new("RGBA", (640, 340), (42, 36, 32, 255))
 
-    # Row 1: Mod icon sizes
     sheet.paste(icon, (20, 20), icon)
     i64 = icon.resize((64, 64), Image.Resampling.NEAREST)
     i32 = icon.resize((32, 32), Image.Resampling.NEAREST)
@@ -231,7 +258,6 @@ def make_preview_sheet(icon: Image.Image, blank: Image.Image, painting: Image.Im
     sheet.paste(i32, (260, 68), i32)
     sheet.paste(i16, (320, 76), i16)
 
-    # Row 2: Items & block textures at x8 (128x128) + actual 16x16
     items = [blank, painting, wood, shelf]
     x = 20
     for item in items:

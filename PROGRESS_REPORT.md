@@ -3,7 +3,7 @@
 > Живий звіт прогресу проєкту. Оновлюється після кожних воріт.
 
 ## Поточний стан
-- **Активна фаза:** Фаза 2 завершена (**Ворота 2 ПРОЙДЕНО** + усі умови Воріт 1 та прототип пінінгу IP виконано); готовий до переходу у **Фазу 3 (Конвеєр зображень)**.
+- **Активна фаза:** Фаза 3 завершена (**Ворота 3 ПРОЙДЕНО** + усі умови Воріт 2 виконано); готовий до переходу у **Фазу 4 (Мережа і сервер-логіка)**.
 - **Маркери `// UNVERIFIED` у коді:** 0.
 - **Зовнішні залежності (крім Fabric API):** 0 (JUnit 5 лише в `testImplementation`).
 - **Кількість Mixin-ів / Access Widener-ів:** 0 / 0.
@@ -15,10 +15,10 @@
 | Фаза | Назва | Статус | Коміт | Примітки |
 |---|---|---|---|---|
 | **Фаза 0** | Проєктування (`DESIGN.md`, `THREAT_MODEL.md`, чек-лист) | ✅ Пройдено | `3a5b92b` | Метадані, 8 розмірів, 3 рецепти, flow control, негативний кеш, T-18, іконки |
-| **Фаза 1** | Каркас (Loom `1.17.21`, Gradle `9.8.2`, Java 21, MC `1.21.1`) | ✅ Пройдено | `c28c63f` | Оновлено до найновішої стабільної JDK-21 пари (`Loom 1.17.21` + `Gradle 9.8.2`) |
-| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг, прототип пінінгу IP) | ✅ Пройдено | *(коміт Gate 2)* | 13/13 JUnit тестів, `runServer` (2 сесії save/reload + T-18), `runClient` 0 помилок |
-| **Фаза 3** | Конвеєр зображень + атакуючі JUnit-тести | ⬜ Наступна | — | Прототип пінінгу IP доведений тестами |
-| **Фаза 4** | Мережа, чанки, токени, rate-limit, тести пакетів | ⬜ Не розпочато | — | — |
+| **Фаза 1** | Каркас (Loom `1.17.21`, Gradle `9.8.2`, Java 21, MC `1.21.1`) | ✅ Пройдено | `c28c63f` | Найновіша стабільна JDK-21 пара (`Loom 1.17.21` + `Gradle 9.8.2`) |
+| **Фаза 2** | Ядро (реєстри, блок, BE, меню, сутність, команди, конфіг, прототип пінінгу IP) | ✅ Пройдено | `03bafb1` | 13/13 тестів, `runServer` (save/reload + T-18), `runClient` 0 помилок |
+| **Фаза 3** | Конвеєр зображень + атакуючі JUnit-тести + арт v2 | ✅ Пройдено | *(коміт Gate 3)* | 35/35 JUnit тестів, живий HTTPS smoke, дроп вмісту й блок воронок на `runServer` |
+| **Фаза 4** | Мережа, чанки, flow control, токени, rate-limit, тести пакетів | ⬜ Наступна | — | — |
 | **Фаза 5** | Клієнт (GUI, піксель-арт, рендер, кеш, скриншоти) | ⬜ Не розпочато | — | — |
 | **Фаза 6** | Верифікація (QA, soak-тест 30+ хв, інтерактивний тест) | ⬜ Не розпочато | — | — |
 | **Фаза 7** | Реліз (аудит, README, CHANGELOG, фінальний jar) | ⬜ Не розпочато | — | — |
@@ -56,3 +56,13 @@
 - **Перевірка `javap` по MC 1.21.1 / Fabric API:** `HangingEntity` / `BlockAttachedEntity` мають усі потрібні члени `protected`/`public` (0 Access Widener, 0 Mixin); `ExtendedScreenHandlerType<EaselMenu, BlockPos>` з `BlockPos.STREAM_CODEC`.
 - **Реалізовано ядро (2a + 2b):** `PaintingSize`, `FitMode`, `PaintingData`, `ModDataComponents`, `ModBlocks`, `ModItems`, `ModBlockEntities`, `ModEntities`, `ModMenus`, `ModCreativeTabs`, `EaselBlock` (1×1×1, waterlogged, `PushReaction.DESTROY`, drop вмісту у `onRemove`), `EaselBlockEntity` (`WorldlyContainer` блокує воронки, атомарний `applyPaintingResult`), `EaselMenu`, `BlankCanvasItem`, `CustomPaintingItem`, `CustomPaintingEntity` + `PaintingNbtSanitizer` (T-18), `WorldImageStorage`, `EndlessPaintingsCommand`, lang (`en_us`/`uk_ua`), моделі, blockstate, loot table, 3 рецепти, advancements, текстури через `tools/make_assets.py`.
 - **Верифікація:** `gradlew build` (13/13 JUnit 5 тестів OK), `runServer` (2 сесії поспіль: збереження/перезавантаження `EaselBlockEntity` і 2× `CustomPaintingEntity`, живий T-18 WARN без краша, `/endlesspaintings list|reload`, ламання блоку, `/give`, 0 помилок парсингу даних і 0 `NoClassDefFoundError`), `runClient` (`errors=0`).
+
+### Чекпоінт 3 (2026-12-04) — Умови Воріт 2 + Фаза 3: Конвеєр зображень (ВОРОТА 3 ПРОЙДЕНО)
+- **Арт v2 (`tools/make_assets.py`):** перероблено `custom_painting.png` (пейзаж у рамці), `easel_wood.png` (вертикальні волокна дуба у 3 тонах), `easel_shelf.png` (органічні асиметричні мазки), `icon.png` (симетричніші товщі ноги, без зайвих пікселів); оновлено артефакт `icon_review.md`.
+- **Реалізовано конвеєр:**
+  - `PinnedHttpsClient` (доменний allowlist/blocklist на кожному кроці, CRLF-захист, ліміти заголовків 64 / 4096 B / 32 KiB, chunked-бомба ≤ 4096 чанків, відхилення `Content-Encoding` крім `identity`, multi-DNS блок, `Connection: close` і зупинка після 1-ї відповіді).
+  - `ImageValidatorAndEncoder` (magic bytes PNG/JPEG/GIF, відмова WebP, pre-decode `ImageReader` розмір/бомба, чистий Java EXIF Orientation парсер + поворот до зняття метаданих, композитинг прозорості на `#E8DFCE`, 1-й кадр анімованого GIF, watchdog-декодування, 16-біт/палітровий PNG, ресайз, чистий PNG + мініатюра ≤ 128px + SHA-256).
+  - `ImagePipelineService` (bounded executor, bounded queue → `error.server_busy`, per-player cooldown).
+- **Верифікація:**
+  - `.\gradlew.bat test --no-daemon --rerun-tasks`: **35/35 JUnit 5 тестів PASSED (0 failures)**, включно з живим smoke-тестом на 2 публічних HTTPS-хостах (`www.google.com` 272×92, `github.githubassets.com` 32×32).
+  - `runServer`: підтверджено дроп мольберта разом із `blank_canvas`×3 і `custom_painting`×1; підтверджено повне блокування воронок зверху (вкладання: 5→5) і знизу (витягування: 0) протягом ~50 тіків.

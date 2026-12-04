@@ -27,18 +27,59 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * Pure-JDK HTTPS client with strict IP pinning, TLS SNI + HTTPS hostname verification,
- * manual redirects (max 3) with full re-validation per hop, bounded byte reads,
- * and connect/read/total timeouts.
+ * Pure-JDK hardened HTTP/1.1-over-TLS client with:
+ * - Strict IP pinning (connects directly to validated InetAddress, never re-resolves DNS)
+ * - TLS SNI + HTTPS endpoint identification (full X.509 hostname verification)
+ * - Manual redirects (max 3) with full re-validation per hop (scheme, domain, DNS, IP, pinning)
+ * - Strict HTTP/1.1 parser hardening (CRLF rejection, header line/count/size caps, chunked bomb cap,
+ *   rejection of Content-Encoding compression bombs, Connection: close, single-response boundary)
+ * - Connect, read, and total deadline timeouts.
  */
 public final class PinnedHttpsClient {
 	public static final int MAX_URL_LENGTH = 2048;
 	public static final int MAX_REDIRECTS = 3;
-	private static final int MAX_HEADER_BYTES = 32_768;
+	public static final int MAX_HEADERS = 64;
+	public static final int MAX_HEADER_LINE_BYTES = 4096;
+	public static final int MAX_HEADER_BYTES = 32_768;
+	public static final int MAX_CHUNKS = 4096;
 
 	@FunctionalInterface
 	public interface DnsResolver {
 		InetAddress[] resolve(String asciiHost) throws UnknownHostException;
+	}
+
+	public record DomainPolicy(boolean allowlistEnabled, List<String> allowedDomains, List<String> blockedDomains) {
+		public static DomainPolicy open() {
+			return new DomainPolicy(false, List.of(), List.of());
+		}
+
+		public boolean isAllowed(String asciiHost) {
+			String host = asciiHost.toLowerCase(Locale.ROOT);
+			for (String blocked : blockedDomains) {
+				if (matchesRule(host, blocked)) {
+					return false;
+				}
+			}
+			if (!allowlistEnabled) {
+				return true;
+			}
+			for (String allowed : allowedDomains) {
+				if (matchesRule(host, allowed)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private static boolean matchesRule(String host, String rule) {
+			if (rule == null || rule.isBlank()) return false;
+			String r = rule.trim().toLowerCase(Locale.ROOT);
+			if (r.startsWith("*.")) {
+				String suffix = r.substring(1); // ".example.com"
+				return host.endsWith(suffix) && host.length() > suffix.length();
+			}
+			return host.equals(r);
+		}
 	}
 
 	public record FetchResult(int statusCode, byte[] body, URI finalUri, InetAddress connectedIp, String sniHost) {
@@ -79,8 +120,7 @@ public final class PinnedHttpsClient {
 	}
 
 	/**
-	 * Package-private constructor exclusively for JUnit tests (custom self-signed SSLContext,
-	 * injectable DNS resolver for rebinding tests, ephemeral local HTTPS port).
+	 * Package-private constructor exclusively for JUnit tests.
 	 */
 	PinnedHttpsClient(SSLContext sslContext, DnsResolver dnsResolver, Predicate<InetAddress> ipPolicy, boolean allowNonStandardPortForTests) {
 		this.sslContext = sslContext;
@@ -90,6 +130,10 @@ public final class PinnedHttpsClient {
 	}
 
 	public FetchResult fetch(String rawUrl, int maxBytes, int connectTimeoutMs, int readTimeoutMs, int totalTimeoutMs) throws FetchException {
+		return fetch(rawUrl, DomainPolicy.open(), maxBytes, connectTimeoutMs, readTimeoutMs, totalTimeoutMs);
+	}
+
+	public FetchResult fetch(String rawUrl, DomainPolicy domainPolicy, int maxBytes, int connectTimeoutMs, int readTimeoutMs, int totalTimeoutMs) throws FetchException {
 		long deadlineNanos = System.nanoTime() + totalTimeoutMs * 1_000_000L;
 		URI currentUri = parseAndValidateUri(rawUrl);
 
@@ -97,6 +141,10 @@ public final class PinnedHttpsClient {
 			checkDeadline(deadlineNanos);
 
 			String asciiHost = toAsciiHost(currentUri.getHost());
+			if (domainPolicy != null && !domainPolicy.isAllowed(asciiHost)) {
+				throw new FetchException("error.domain_blocked", "Domain blocked by server policy: " + asciiHost);
+			}
+
 			int port = currentUri.getPort() == -1 ? 443 : currentUri.getPort();
 			if (!allowNonStandardPortForTests && port != 443) {
 				throw new FetchException("error.invalid_url", "Non-standard port rejected: " + port);
@@ -113,6 +161,7 @@ public final class PinnedHttpsClient {
 				if (location == null || location.isBlank()) {
 					throw new FetchException("error.http_status", "Redirect without Location header");
 				}
+				assertNoControlChars(location);
 				URI next;
 				try {
 					next = currentUri.resolve(location.trim());
@@ -131,6 +180,15 @@ public final class PinnedHttpsClient {
 		}
 
 		throw new FetchException("error.too_many_redirects", "Exceeded max redirects");
+	}
+
+	private static void assertNoControlChars(String value) throws FetchException {
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c <= 0x1F || c == 0x7F) {
+				throw new FetchException("error.invalid_url", "Control character (CRLF/NUL) rejected");
+			}
+		}
 	}
 
 	private URI parseAndValidateUri(String rawUrl) throws FetchException {
@@ -162,11 +220,13 @@ public final class PinnedHttpsClient {
 	}
 
 	private String toAsciiHost(String host) throws FetchException {
+		assertNoControlChars(host);
 		try {
 			String ascii = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
 			if (ascii.isEmpty() || ascii.length() > 253) {
 				throw new FetchException("error.invalid_url", "Invalid host length");
 			}
+			assertNoControlChars(ascii);
 			return ascii;
 		} catch (IllegalArgumentException e) {
 			throw new FetchException("error.invalid_url", "Invalid IDN host", e);
@@ -183,6 +243,7 @@ public final class PinnedHttpsClient {
 		if (addresses == null || addresses.length == 0) {
 			throw new FetchException("error.unreachable", "No DNS records for " + asciiHost);
 		}
+		// If ANY returned DNS record is non-public/blocked, reject the entire host.
 		for (InetAddress addr : addresses) {
 			if (!ipPolicy.test(addr)) {
 				throw new FetchException("error.address_blocked", "Blocked non-public address for host " + asciiHost);
@@ -208,6 +269,11 @@ public final class PinnedHttpsClient {
 		if (uri.getRawQuery() != null) {
 			rawPath = rawPath + "?" + uri.getRawQuery();
 		}
+		assertNoControlChars(rawPath);
+		if (rawPath.indexOf(' ') >= 0) {
+			throw new FetchException("error.invalid_url", "Whitespace in request target rejected");
+		}
+
 		String hostHeader = port == 443 ? asciiHost : asciiHost + ":" + port;
 
 		try (Socket rawSocket = new Socket()) {
@@ -236,8 +302,8 @@ public final class PinnedHttpsClient {
 
 				BufferedInputStream in = new BufferedInputStream(sslSocket.getInputStream(), 8192);
 				String statusLine = readLine(in, deadlineNanos, sslSocket, readTimeoutMs);
-				if (statusLine == null || !statusLine.startsWith("HTTP/")) {
-					throw new FetchException("error.unreachable", "Invalid HTTP response");
+				if (statusLine == null || !statusLine.startsWith("HTTP/1.")) {
+					throw new FetchException("error.unreachable", "Invalid HTTP/1.x status line");
 				}
 				String[] parts = statusLine.split(" ");
 				if (parts.length < 2) {
@@ -251,15 +317,20 @@ public final class PinnedHttpsClient {
 				}
 
 				Map<String, String> headers = new HashMap<>();
+				int headerCount = 0;
 				int headerBytes = statusLine.length();
 				while (true) {
 					String line = readLine(in, deadlineNanos, sslSocket, readTimeoutMs);
 					if (line == null || line.isEmpty()) {
 						break;
 					}
+					headerCount++;
+					if (headerCount > MAX_HEADERS) {
+						throw new FetchException("error.unreachable", "Too many HTTP headers");
+					}
 					headerBytes += line.length();
 					if (headerBytes > MAX_HEADER_BYTES) {
-						throw new FetchException("error.unreachable", "HTTP headers too large");
+						throw new FetchException("error.unreachable", "HTTP headers exceed max total size");
 					}
 					int colon = line.indexOf(':');
 					if (colon > 0) {
@@ -273,15 +344,25 @@ public final class PinnedHttpsClient {
 					return new HttpResponse(statusCode, headers, new byte[0]);
 				}
 
+				// Reject any compressed Content-Encoding (eliminates gzip/deflate decompression bombs)
+				String ce = headers.get("content-encoding");
+				if (ce != null && !ce.isBlank() && !ce.equalsIgnoreCase("identity")) {
+					throw new FetchException("error.http_status", "Unsupported Content-Encoding: " + ce);
+				}
+
+				long declaredContentLength = -1L;
 				String clHeader = headers.get("content-length");
 				if (clHeader != null) {
 					try {
-						long declared = Long.parseLong(clHeader);
-						if (declared > maxBytes) {
+						declaredContentLength = Long.parseLong(clHeader);
+						if (declaredContentLength < 0) {
+							throw new FetchException("error.unreachable", "Negative Content-Length");
+						}
+						if (declaredContentLength > maxBytes) {
 							throw new FetchException("error.file_too_large", "Declared Content-Length exceeds limit");
 						}
-					} catch (NumberFormatException ignored) {
-						// Ignore malformed Content-Length; bounded stream enforces exact limit.
+					} catch (NumberFormatException e) {
+						throw new FetchException("error.unreachable", "Malformed Content-Length");
 					}
 				}
 
@@ -289,8 +370,10 @@ public final class PinnedHttpsClient {
 				byte[] body;
 				if (te != null && te.toLowerCase(Locale.ROOT).contains("chunked")) {
 					body = readChunkedBody(in, maxBytes, deadlineNanos, sslSocket, readTimeoutMs);
+				} else if (declaredContentLength >= 0) {
+					body = readExactOrBoundedBody(in, (int) declaredContentLength, maxBytes, deadlineNanos, sslSocket, readTimeoutMs);
 				} else {
-					body = readBoundedBody(in, maxBytes, deadlineNanos, sslSocket, readTimeoutMs);
+					body = readBoundedUntilEof(in, maxBytes, deadlineNanos, sslSocket, readTimeoutMs);
 				}
 				return new HttpResponse(statusCode, headers, body);
 			}
@@ -305,7 +388,29 @@ public final class PinnedHttpsClient {
 		}
 	}
 
-	private static byte[] readBoundedBody(InputStream in, int maxBytes, long deadlineNanos, SSLSocket socket, int readTimeoutMs)
+	/**
+	 * Reads strictly up to expectedLength bytes (and never more than maxBytes),
+	 * stopping immediately at the first response boundary (prevents reading pipelined second responses).
+	 */
+	private static byte[] readExactOrBoundedBody(InputStream in, int expectedLength, int maxBytes, long deadlineNanos, SSLSocket socket, int readTimeoutMs)
+			throws IOException, FetchException {
+		int limit = Math.min(expectedLength, maxBytes);
+		ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.min(limit, 65_536));
+		byte[] buf = new byte[8192];
+		int remaining = limit;
+		while (remaining > 0) {
+			socket.setSoTimeout(Math.min(readTimeoutMs, remainingMillis(deadlineNanos)));
+			int n = in.read(buf, 0, Math.min(buf.length, remaining));
+			if (n == -1) {
+				break;
+			}
+			baos.write(buf, 0, n);
+			remaining -= n;
+		}
+		return baos.toByteArray();
+	}
+
+	private static byte[] readBoundedUntilEof(InputStream in, int maxBytes, long deadlineNanos, SSLSocket socket, int readTimeoutMs)
 			throws IOException, FetchException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		byte[] buf = new byte[8192];
@@ -329,6 +434,7 @@ public final class PinnedHttpsClient {
 			throws IOException, FetchException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		int total = 0;
+		int chunks = 0;
 		while (true) {
 			String sizeLine = readLine(in, deadlineNanos, socket, readTimeoutMs);
 			if (sizeLine == null) {
@@ -338,9 +444,13 @@ public final class PinnedHttpsClient {
 			if (semi >= 0) {
 				sizeLine = sizeLine.substring(0, semi);
 			}
+			String trimmed = sizeLine.trim();
+			if (trimmed.isEmpty() || trimmed.length() > 8) {
+				throw new FetchException("error.unreachable", "Malformed chunk size");
+			}
 			int chunkSize;
 			try {
-				chunkSize = Integer.parseInt(sizeLine.trim(), 16);
+				chunkSize = Integer.parseInt(trimmed, 16);
 			} catch (NumberFormatException e) {
 				throw new FetchException("error.unreachable", "Malformed chunk size");
 			}
@@ -349,6 +459,10 @@ public final class PinnedHttpsClient {
 			}
 			if (chunkSize == 0) {
 				break;
+			}
+			chunks++;
+			if (chunks > MAX_CHUNKS) {
+				throw new FetchException("error.unreachable", "Exceeded max chunk count (chunked bomb)");
 			}
 			if (total + chunkSize > maxBytes) {
 				throw new FetchException("error.file_too_large", "Chunked body exceeded max bytes " + maxBytes);
@@ -365,7 +479,6 @@ public final class PinnedHttpsClient {
 				remaining -= n;
 				total += n;
 			}
-			// Consume trailing CRLF after chunk data
 			readLine(in, deadlineNanos, socket, readTimeoutMs);
 		}
 		return baos.toByteArray();
@@ -388,8 +501,8 @@ public final class PinnedHttpsClient {
 				}
 				return new String(bytes, 0, len, StandardCharsets.ISO_8859_1);
 			}
-			if (line.size() > 8192) {
-				throw new FetchException("error.unreachable", "HTTP header line too long");
+			if (line.size() >= MAX_HEADER_LINE_BYTES) {
+				throw new FetchException("error.unreachable", "HTTP header line exceeds max length");
 			}
 			line.write(b);
 		}
