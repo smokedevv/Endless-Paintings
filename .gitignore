@@ -25,3 +25,4 @@ Thumbs.db
 *.tmp
 *.broken
 __pycache__/
+tools/
