@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Minecraft run directories
+run/
+run-server/
+run-client/
+logs/
+
+# OS & misc
+.DS_Store
+Thumbs.db
+*.tmp
+*.broken
+__pycache__/
