@@ -296,7 +296,7 @@ public final class AdminGalleryScreen extends Screen {
 		g.blit(ADMIN_GUI_TEX, lx, ty, 0, 0, GUI_W, GUI_H, GUI_W, GUI_H);
 
 		// Title + storage summary on dark walnut header
-		g.drawString(this.font, this.title, lx + 9, ty + 6, 0xFFF5EFE6, false);
+		g.drawString(this.font, AtelierWidgets.styled(this.title), lx + 9, ty + 6, 0xFFFFF6E6, true);
 		String storageText = allEntries.size() + " • " + formatBytes(totalUsedBytes) + " / " + formatBytes(diskQuotaBytes);
 		int sw = this.font.width(storageText);
 		g.drawString(this.font, storageText, lx + GUI_W - 28 - sw, ty + 6, 0xFFEED07A, false);
@@ -421,32 +421,16 @@ public final class AdminGalleryScreen extends Screen {
 			int h = getHeight();
 			boolean hovered = isHoveredOrFocused();
 
-			int border, topHi, fill, textColor;
+			AtelierWidgets.Style st;
 			if (!this.active) {
-				border = 0xFF473322;
-				topHi = 0xFF5D4633;
-				fill = 0xFF543F2E;
-				textColor = 0xFF9C8670;
+				st = AtelierWidgets.Style.DISABLED;
 			} else if (danger) {
-				border = hovered ? 0xFFF2A496 : 0xFF4E1E1A;
-				topHi = hovered ? 0xFFB8453B : 0xFF96342B;
-				fill = hovered ? 0xFF96322A : 0xFF782720;
-				textColor = 0xFFFFFDF7;
-			} else if (hovered) {
-				border = 0xFFEED07A;
-				topHi = 0xFF9A6F44;
-				fill = 0xFF7D5632;
-				textColor = 0xFFFFFDF7;
+				st = hovered ? AtelierWidgets.Style.DANGER_HOVER : AtelierWidgets.Style.DANGER;
 			} else {
-				border = 0xFF4A331E;
-				topHi = 0xFF835B36;
-				fill = 0xFF664527;
-				textColor = 0xFFF5EFE6;
+				st = hovered ? AtelierWidgets.Style.PARCHMENT_HOVER : AtelierWidgets.Style.PARCHMENT;
 			}
 
-			g.fill(x, y, x + w, y + h, border);
-			g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
-			g.fill(x + 1, y + 1, x + w - 1, y + 2, topHi);
+			AtelierWidgets.drawButton(g, x, y, w, h, st);
 
 			g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
 			boolean hasText = !getMessage().getString().isEmpty();
@@ -454,15 +438,14 @@ public final class AdminGalleryScreen extends Screen {
 				g.blit(PAINT_ICONS, x + (w - 12) / 2, y + (h - 12) / 2, iconIndex * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
 			} else if (iconIndex >= 0) {
 				int tw = font.width(getMessage());
-				int totalW = 12 + 2 + tw;
+				int maxTextW = w - 18;
+				int drawW = Math.min(tw, maxTextW);
+				int totalW = 12 + 2 + drawW;
 				int startX = x + Math.max(2, (w - totalW) / 2);
 				g.blit(PAINT_ICONS, startX, y + (h - 12) / 2, iconIndex * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
-				g.drawString(font, getMessage(), startX + 14, y + (h - 8) / 2, textColor, false);
+				AtelierWidgets.drawFittedText(g, font, getMessage(), startX + 14 + drawW / 2, y + h / 2, maxTextW, st.textColor, st.textShadow);
 			} else {
-				int tw = font.width(getMessage());
-				int tx = x + Math.max(2, (w - tw) / 2);
-				int ty = y + (h - 8) / 2;
-				g.drawString(font, getMessage(), tx, ty, textColor, false);
+				AtelierWidgets.drawFittedText(g, font, getMessage(), x + w / 2, y + h / 2, w - 6, st.textColor, st.textShadow);
 			}
 			g.disableScissor();
 		}

@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "endless_paintings:block/copy_table" },
+    "facing=east":  { "model": "endless_paintings:block/copy_table", "y": 90 },
+    "facing=south": { "model": "endless_paintings:block/copy_table", "y": 180 },
+    "facing=west":  { "model": "endless_paintings:block/copy_table", "y": 270 }
+  }
+}

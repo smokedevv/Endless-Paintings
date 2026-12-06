@@ -79,12 +79,23 @@ public final class PaintingNbtSanitizer {
 		float u1 = tag.contains("CropU1", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropU1") : 1.0F;
 		float v1 = tag.contains("CropV1", CompoundTag.TAG_ANY_NUMERIC) ? tag.getFloat("CropV1") : 1.0F;
 		float[] crop = PaintingData.sanitizeCrop(u0, v0, u1, v1);
-		ua.smokedev1.endlesspaintings.data.FrameStyle frameStyle = tag.contains("FrameStyle", CompoundTag.TAG_STRING)
-				? ua.smokedev1.endlesspaintings.data.FrameStyle.byNameSafe(tag.getString("FrameStyle"))
-				: ua.smokedev1.endlesspaintings.data.FrameStyle.OAK;
+		ua.smokedev1.endlesspaintings.data.FrameStyle frameStyle = ua.smokedev1.endlesspaintings.data.FrameStyle.DEFAULT;
+		if (tag.contains("FrameStyle", CompoundTag.TAG_STRING)) {
+			String rawFrame = tag.getString("FrameStyle");
+			var parsedFrame = ua.smokedev1.endlesspaintings.data.FrameStyle.tryByName(rawFrame);
+			if (parsedFrame.isPresent()) {
+				frameStyle = parsedFrame.get();
+			} else if (!rawFrame.isEmpty()) {
+				warnings.append("unknown FrameStyle=").append(rawFrame).append("; ");
+			}
+		} else if (tag.contains("FrameStyle")) {
+			warnings.append("corrupt FrameStyle tag type; ");
+		}
+		long createdAt = tag.contains("CreatedAt", CompoundTag.TAG_ANY_NUMERIC) ? Math.max(0L, tag.getLong("CreatedAt")) : 0L;
+		boolean isCopy = tag.getBoolean("IsCopy");
 
 		PaintingData data = new PaintingData(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor,
-				crop[0], crop[1], crop[2], crop[3], frameStyle);
+				crop[0], crop[1], crop[2], crop[3], frameStyle, createdAt, isCopy);
 		return new ValidatedNbt(data, facing, warnings.length() > 0, warnings.toString());
 	}
 }

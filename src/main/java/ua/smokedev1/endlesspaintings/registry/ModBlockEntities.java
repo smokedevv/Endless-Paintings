@@ -4,6 +4,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
+import ua.smokedev1.endlesspaintings.block.DeskFrameBlockEntity;
 import ua.smokedev1.endlesspaintings.block.EaselBlockEntity;
 
 public final class ModBlockEntities {
@@ -11,6 +12,12 @@ public final class ModBlockEntities {
 			BuiltInRegistries.BLOCK_ENTITY_TYPE,
 			EndlessPaintingsMod.id("easel"),
 			BlockEntityType.Builder.of(EaselBlockEntity::new, ModBlocks.EASEL).build(null)
+	);
+
+	public static final BlockEntityType<DeskFrameBlockEntity> DESK_FRAME = Registry.register(
+			BuiltInRegistries.BLOCK_ENTITY_TYPE,
+			EndlessPaintingsMod.id("desk_frame"),
+			BlockEntityType.Builder.of(DeskFrameBlockEntity::new, ModBlocks.DESK_FRAME).build(null)
 	);
 
 	private ModBlockEntities() {

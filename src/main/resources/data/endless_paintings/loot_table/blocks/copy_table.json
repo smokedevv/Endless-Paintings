@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"endless_paintings:copy_table"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}

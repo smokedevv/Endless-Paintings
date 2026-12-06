@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["MMM", "M M", "MMM"],
+  "key": { "M": { "item": "minecraft:amethyst_shard" } },
+  "result": { "id": "endless_paintings:amethyst_frame", "count": 1 }
+}

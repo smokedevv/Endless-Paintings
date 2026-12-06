@@ -44,8 +44,11 @@ public final class EndlessPaintingsMod implements ModInitializer {
 		ModCreativeTabs.init();
 		ModNetworking.init();
 
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-				EndlessPaintingsCommand.register(dispatcher));
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+			EndlessPaintingsCommand.register(dispatcher);
+			ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.register(dispatcher);
+		});
+		ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.registerAutoJoinHook();
 
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
 			Path storageDir = server.getWorldPath(LevelResource.ROOT).resolve(MOD_ID);

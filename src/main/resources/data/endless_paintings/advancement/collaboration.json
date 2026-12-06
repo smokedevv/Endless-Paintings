@@ -1,0 +1,12 @@
+{
+  "parent": "endless_paintings:first_masterpiece",
+  "display": {
+    "icon": { "id": "endless_paintings:paint_can" },
+    "title": { "translate": "advancement.endless_paintings.collaboration.title" },
+    "description": { "translate": "advancement.endless_paintings.collaboration.desc" },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": { "shared": { "trigger": "minecraft:impossible" } }
+}

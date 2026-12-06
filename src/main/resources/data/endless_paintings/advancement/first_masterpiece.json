@@ -1,0 +1,12 @@
+{
+  "parent": "endless_paintings:root",
+  "display": {
+    "icon": { "id": "endless_paintings:custom_painting" },
+    "title": { "translate": "advancement.endless_paintings.first_masterpiece.title" },
+    "description": { "translate": "advancement.endless_paintings.first_masterpiece.desc" },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": { "painted": { "trigger": "minecraft:impossible" } }
+}

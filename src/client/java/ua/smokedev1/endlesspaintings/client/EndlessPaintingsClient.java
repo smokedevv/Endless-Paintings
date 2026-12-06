@@ -14,9 +14,11 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.client.config.ClientConfig;
 import ua.smokedev1.endlesspaintings.client.render.CustomPaintingRenderer;
+import ua.smokedev1.endlesspaintings.client.render.DeskFrameBlockEntityRenderer;
 import ua.smokedev1.endlesspaintings.client.render.EaselBlockEntityRenderer;
 import ua.smokedev1.endlesspaintings.client.screen.AdminGalleryScreen;
 import ua.smokedev1.endlesspaintings.client.screen.ClientPaintingTooltip;
+import ua.smokedev1.endlesspaintings.client.screen.CopyTableScreen;
 import ua.smokedev1.endlesspaintings.client.screen.EaselScreen;
 import ua.smokedev1.endlesspaintings.item.PaintingTooltipData;
 import ua.smokedev1.endlesspaintings.client.texture.ClientEaselDraftCache;
@@ -34,19 +36,61 @@ import java.nio.file.Path;
 
 public final class EndlessPaintingsClient implements ClientModInitializer {
 	private static volatile ClientConfig clientConfig = ClientConfig.defaults();
+	private static volatile Path clientConfigPath = null;
 	private static final ClientImageManager IMAGE_MANAGER = new ClientImageManager();
 	private static final ClientEaselDraftCache DRAFT_CACHE = new ClientEaselDraftCache();
 
 	@Override
 	public void onInitializeClient() {
-		Path configPath = FabricLoader.getInstance().getConfigDir().resolve(EndlessPaintingsMod.MOD_ID + "-client.json");
-		clientConfig = ClientConfig.loadOrCreate(configPath);
+		clientConfigPath = FabricLoader.getInstance().getConfigDir().resolve(EndlessPaintingsMod.MOD_ID + "-client.json");
+		clientConfig = ClientConfig.loadOrCreate(clientConfigPath);
+
+		net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES)
+				.registerReloadListener(new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {
+					@Override
+					public net.minecraft.resources.ResourceLocation getFabricId() {
+						return EndlessPaintingsMod.id("frame_textures");
+					}
+
+					@Override
+					public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager manager) {
+						ua.smokedev1.endlesspaintings.client.render.FrameTextureRegistry.reload(manager);
+					}
+				});
+
+		net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+				dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("ep_overlap")
+						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("full").executes(ctx -> {
+							setOrnamentOverlap(ClientConfig.OrnamentOverlapMode.FULL);
+							ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.translatable(ClientConfig.OrnamentOverlapMode.FULL.translationKey()));
+							return 1;
+						}))
+						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("border_only").executes(ctx -> {
+							setOrnamentOverlap(ClientConfig.OrnamentOverlapMode.BORDER_ONLY);
+							ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.translatable(ClientConfig.OrnamentOverlapMode.BORDER_ONLY.translationKey()));
+							return 1;
+						}))
+						.then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("off").executes(ctx -> {
+							setOrnamentOverlap(ClientConfig.OrnamentOverlapMode.OFF);
+							ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.translatable(ClientConfig.OrnamentOverlapMode.OFF.translationKey()));
+							return 1;
+						}))
+				));
 
 		MenuScreens.register(ModMenus.EASEL, EaselScreen::new);
+		MenuScreens.register(ModMenus.COPY_TABLE, CopyTableScreen::new);
 		EntityRendererRegistry.register(ModEntities.CUSTOM_PAINTING, CustomPaintingRenderer::new);
 		BlockEntityRenderers.register(ModBlockEntities.EASEL, EaselBlockEntityRenderer::new);
+		BlockEntityRenderers.register(ModBlockEntities.DESK_FRAME, DeskFrameBlockEntityRenderer::new);
 		TooltipComponentCallback.EVENT.register(data ->
 				data instanceof PaintingTooltipData ptd ? new ClientPaintingTooltip(ptd) : null);
+		ua.smokedev1.endlesspaintings.client.screen.CreativeTabDividerRenderer.register();
+		ua.smokedev1.endlesspaintings.client.screen.ItemDescriptionTooltips.register();
+		net.minecraft.client.renderer.item.ItemProperties.register(
+				ua.smokedev1.endlesspaintings.registry.ModItems.PAINT_BUCKET,
+				EndlessPaintingsMod.id("filled"),
+				(stack, level, entity, seed) -> ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(stack) > 0 ? 1.0F : 0.0F
+		);
 
 		// S2C packet receivers
 		ClientPlayNetworking.registerGlobalReceiver(EaselDraftSyncPayload.TYPE, (payload, context) ->
@@ -82,6 +126,7 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 				client.execute(() -> {
 					IMAGE_MANAGER.onDisconnectOnRenderThread();
 					DRAFT_CACHE.clearAllOnRenderThread();
+					EaselScreen.clearSessionCache();
 				}));
 
 		ClientTickEvents.END_CLIENT_TICK.register(client ->
@@ -105,6 +150,13 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 
 	public static ClientConfig getClientConfig() {
 		return clientConfig;
+	}
+
+	public static void setOrnamentOverlap(ClientConfig.OrnamentOverlapMode mode) {
+		clientConfig = clientConfig.withOrnamentOverlap(mode);
+		if (clientConfigPath != null) {
+			ClientConfig.save(clientConfigPath, clientConfig);
+		}
 	}
 
 	public static ClientImageManager getImageManager() {

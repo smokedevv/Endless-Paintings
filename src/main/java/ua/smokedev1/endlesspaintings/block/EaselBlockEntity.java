@@ -42,7 +42,10 @@ import java.util.UUID;
 public final class EaselBlockEntity extends BlockEntity implements WorldlyContainer, ExtendedScreenHandlerFactory<BlockPos> {
 	public static final int SLOT_INPUT = 0;
 	public static final int SLOT_OUTPUT = 1;
-	public static final int CONTAINER_SIZE = 2;
+	public static final int SLOT_PAINT = 2;
+	public static final int CONTAINER_SIZE = 3;
+	public static final int MAX_PAINT = 16384;
+	public static final int PAINT_PER_BUCKET = 2048;
 	public static final int MAX_TRUSTED_PLAYERS = 3;
 	private static final int[] NO_AUTOMATION_SLOTS = new int[0];
 
@@ -61,6 +64,24 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	private PaintingSize draftSize = PaintingSize.S2X2;
 	private byte[] draftPngBytes = new byte[0];
 	private @Nullable UUID activeDraftId;
+
+	// Paint fuel synced from the Paint Bucket currently sitting in SLOT_PAINT
+	private final net.minecraft.world.inventory.ContainerData paintData = new net.minecraft.world.inventory.ContainerData() {
+		@Override
+		public int get(int index) {
+			return index == 0 ? getPaintLevel() : 0;
+		}
+
+		@Override
+		public void set(int index, int value) {
+			// Synced directly via SLOT_PAINT ItemStack component
+		}
+
+		@Override
+		public int getCount() {
+			return 1;
+		}
+	};
 
 	public EaselBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlockEntities.EASEL, pos, state);
@@ -179,6 +200,32 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		return removed;
 	}
 
+	// --- Paint Bucket Reservoir (draws directly from the Paint Bucket in SLOT_PAINT) ---
+
+	public int getPaintLevel() {
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return 0;
+		return ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(base.items.get(SLOT_PAINT));
+	}
+
+	public net.minecraft.world.inventory.ContainerData getPaintData() {
+		EaselBlockEntity base = resolveLower();
+		return base != null ? base.paintData : this.paintData;
+	}
+
+	public void adjustPaint(int delta) {
+		EaselBlockEntity base = resolveLower();
+		if (base == null || delta == 0) return;
+		ItemStack bucket = base.items.get(SLOT_PAINT);
+		if (!bucket.is(ModItems.PAINT_BUCKET)) return;
+		int cur = ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(bucket);
+		int next = net.minecraft.util.Mth.clamp(cur + delta, 0, ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT);
+		if (next != cur) {
+			ua.smokedev1.endlesspaintings.item.PaintBucketItem.setPaint(bucket, next);
+			base.markDirtyAndSync();
+		}
+	}
+
 	// --- Live WIP Draft ---
 
 	public PaintingSize getDraftSize() {
@@ -216,7 +263,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return;
 		ItemStack input = base.items.get(SLOT_INPUT);
-		if (!input.is(ModItems.BLANK_CANVAS) && !input.is(ModItems.UNFINISHED_PAINTING)) {
+		if (!input.is(ModItems.BLANK_CANVAS) && !input.is(ModItems.UNFINISHED_PAINTING) && !input.is(ModItems.CUSTOM_PAINTING)) {
 			return;
 		}
 		if (base.activeDraftId == null) {
@@ -247,7 +294,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		}
 		ItemStack input = items.get(SLOT_INPUT);
 		ItemStack output = items.get(SLOT_OUTPUT);
-		boolean validInput = input.is(ModItems.BLANK_CANVAS) || input.is(ModItems.UNFINISHED_PAINTING);
+		boolean validInput = input.is(ModItems.BLANK_CANVAS) || input.is(ModItems.UNFINISHED_PAINTING) || input.is(ModItems.CUSTOM_PAINTING);
 		if (!validInput || input.getCount() < 1 || !output.isEmpty()) {
 			return false;
 		}
@@ -318,7 +365,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	@Override
 	public AbstractContainerMenu createMenu(int syncId, Inventory playerInventory, Player player) {
-		return new EaselMenu(syncId, playerInventory, this, this.worldPosition);
+		return new EaselMenu(syncId, playerInventory, this, this.getPaintData(), this.worldPosition);
 	}
 
 	// --- WorldlyContainer (automation strictly disabled) ---
@@ -391,7 +438,8 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			stack.setCount(getMaxStackSize());
 		}
 		if (slot == SLOT_INPUT) {
-			if (stack.is(ModItems.UNFINISHED_PAINTING) && this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
+			if ((stack.is(ModItems.UNFINISHED_PAINTING) || stack.is(ModItems.CUSTOM_PAINTING))
+					&& this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
 				this.activeDraftId = stack.get(ModDataComponents.DRAFT_ID);
 				ua.smokedev1.endlesspaintings.network.ModNetworking.loadUnfinishedDraftIntoEasel(this.level.getServer(), this, stack);
 			} else {
@@ -418,7 +466,10 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	@Override
 	public boolean canPlaceItem(int slot, ItemStack stack) {
-		return slot == SLOT_INPUT && (stack.is(ModItems.BLANK_CANVAS) || stack.is(ModItems.UNFINISHED_PAINTING));
+		if (slot == SLOT_PAINT) {
+			return stack.is(ModItems.PAINT_BUCKET);
+		}
+		return slot == SLOT_INPUT && (stack.is(ModItems.BLANK_CANVAS) || stack.is(ModItems.UNFINISHED_PAINTING) || stack.is(ModItems.CUSTOM_PAINTING));
 	}
 
 	@Override

@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "endless_paintings:easel"
+    "endless_paintings:easel",
+    "endless_paintings:copy_table",
+    "endless_paintings:desk_frame"
   ]
 }

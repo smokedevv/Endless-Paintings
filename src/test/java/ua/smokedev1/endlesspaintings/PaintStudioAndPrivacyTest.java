@@ -113,6 +113,6 @@ final class PaintStudioAndPrivacyTest {
 		var copy = orig.asCopy();
 		assertTrue(copy.copy());
 		assertEquals(orig.createdAtEpochSec(), copy.createdAtEpochSec());
-		assertEquals(FrameStyle.OAK, copy.frameStyle());
+		assertEquals(FrameStyle.FRAMELESS, copy.frameStyle());
 	}
 }

@@ -1,0 +1,12 @@
+{
+  "parent": "endless_paintings:first_masterpiece",
+  "display": {
+    "icon": { "id": "endless_paintings:gold_frame" },
+    "title": { "translate": "advancement.endless_paintings.gold_frame.title" },
+    "description": { "translate": "advancement.endless_paintings.gold_frame.desc" },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": { "framed": { "trigger": "minecraft:impossible" } }
+}

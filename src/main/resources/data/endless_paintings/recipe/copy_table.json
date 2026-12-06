@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["PC", "WW", "WW"],
+  "key": {
+    "P": { "item": "endless_paintings:paint_can" },
+    "C": { "item": "endless_paintings:blank_canvas" },
+    "W": { "tag": "minecraft:planks" }
+  },
+  "result": { "id": "endless_paintings:copy_table", "count": 1 }
+}

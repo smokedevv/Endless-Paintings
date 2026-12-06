@@ -1,0 +1,38 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "dark": "endless_paintings:block/easel_dark",
+    "metal": "endless_paintings:block/easel_metal",
+    "particle": "endless_paintings:block/easel_metal"
+  },
+  "elements": [
+    {
+      "name": "wall_mount_plate",
+      "from": [6.0, 0.4, 14.8],
+      "to": [10.0, 3.2, 16.0],
+      "faces": {
+        "north":{"texture":"#metal"},"east":{"texture":"#metal"},"south":{"texture":"#metal"},
+        "west":{"texture":"#metal"},"up":{"texture":"#metal"},"down":{"texture":"#metal"}
+      }
+    },
+    {
+      "name": "lamp_arm",
+      "from": [7.4, 1.8, 11.2],
+      "to": [8.6, 2.8, 14.8],
+      "faces": {
+        "north":{"texture":"#metal"},"east":{"texture":"#metal"},"south":{"texture":"#metal"},
+        "west":{"texture":"#metal"},"up":{"texture":"#metal"},"down":{"texture":"#metal"}
+      }
+    },
+    {
+      "name": "brass_shade",
+      "from": [3.5, 1.0, 9.8],
+      "to": [12.5, 3.0, 12.2],
+      "faces": {
+        "north":{"texture":"#metal"},"east":{"texture":"#metal"},"south":{"texture":"#metal"},
+        "west":{"texture":"#metal"},"up":{"texture":"#metal"},
+        "down":{"texture":"#dark"}
+      }
+    }
+  ]
+}

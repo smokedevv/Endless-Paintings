@@ -6,38 +6,74 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.StringRepresentable;
+import org.jetbrains.annotations.Nullable;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
+/**
+ * Single source of truth for all painting frame styles across server and client.
+ * Order matches the Easel selector: 8 material styles followed by FRAMELESS as the 9th utility option.
+ */
 public enum FrameStyle implements StringRepresentable {
-	OAK("oak", false),
-	DARK_OAK("dark_oak", false),
-	IRON("iron", true),
-	GOLD("gold", true),
-	COPPER("copper", true),
-	NETHERITE("netherite", true),
-	FRAMELESS("frameless", false),
-	CHERRY("cherry", false),
-	BAMBOO("bamboo", false),
-	QUARTZ("quartz", false),
-	AMETHYST("amethyst", true),
-	EMERALD("emerald", true);
+	OAK("oak", false, 2, 0x967441, 1),
+	DARK_OAK("dark_oak", false, 2, 0x492F17, 1),
+	GOLD("gold", true, 5, 0xE5B526, 1),
+	COPPER("copper", true, 4, 0xC26B4C, 1),
+	IRON("iron", true, 3, 0x8C96A2, 1),
+	AMETHYST("amethyst", false, 3, 0x7A5BB5, 1),
+	IVORY("ivory", false, 4, 0xDDD6BF, 1),
+	NETHERITE("netherite", true, 3, 0x3B393B, 1),
+	CRIMSON("crimson", false, 4, 0xA2344E, 1),
+	SOUL_FIRE("soul_fire", false, 4, 0x44D6E2, 1),
+	FRAMELESS("frameless", false, 0, 0x967441, 0);
 
-	public static final Codec<FrameStyle> CODEC = StringRepresentable.fromEnum(FrameStyle::values);
-	public static final StreamCodec<ByteBuf, FrameStyle> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
-			FrameStyle::byOrdinalSafe,
-			Enum::ordinal
+	public static final FrameStyle DEFAULT = OAK;
+	public static final int MAX_ID_LENGTH = 32;
+
+	/**
+	 * Resilient Codec: missing or unknown/deleted style IDs safely fall back to OAK with a WARN log,
+	 * never crashing chunk/item loading or losing the painting.
+	 */
+	public static final Codec<FrameStyle> CODEC = Codec.STRING.xmap(
+			FrameStyle::byNameWithWarn,
+			FrameStyle::getSerializedName
+	);
+
+	/**
+	 * Resilient StreamCodec transmitting stable string IDs (immune to enum reordering).
+	 */
+	public static final StreamCodec<ByteBuf, FrameStyle> STREAM_CODEC = ByteBufCodecs.stringUtf8(MAX_ID_LENGTH).map(
+			FrameStyle::byNameWithWarn,
+			FrameStyle::getSerializedName
 	);
 
 	private final String id;
 	private final boolean metallic;
-	private final ResourceLocation texture;
+	private final int complexity;
+	private final int fallbackRgb;
+	private final int animationFrameCount;
+	@Nullable
+	private final ResourceLocation[] sheetFrames;
 
-	FrameStyle(String id, boolean metallic) {
+	FrameStyle(String id, boolean metallic, int complexity, int fallbackRgb, int animationFrameCount) {
 		this.id = id;
 		this.metallic = metallic;
-		this.texture = EndlessPaintingsMod.id("textures/entity/painting_frame.png");
+		this.complexity = complexity;
+		this.fallbackRgb = fallbackRgb;
+		this.animationFrameCount = animationFrameCount;
+		if (animationFrameCount <= 0) {
+			this.sheetFrames = null;
+		} else {
+			this.sheetFrames = new ResourceLocation[animationFrameCount];
+			this.sheetFrames[0] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + ".png");
+			for (int i = 1; i < animationFrameCount; i++) {
+				this.sheetFrames[i] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + "_f" + i + ".png");
+			}
+		}
 	}
 
 	@Override
@@ -49,32 +85,88 @@ public enum FrameStyle implements StringRepresentable {
 		return metallic;
 	}
 
+	public int complexity() {
+		return complexity;
+	}
+
+	public int fallbackRgb() {
+		return fallbackRgb;
+	}
+
 	public boolean isFrameless() {
 		return this == FRAMELESS;
 	}
 
+	public int animationFrameCount() {
+		return animationFrameCount;
+	}
+
+	/**
+	 * Modular 256x128 standalone PNG sheet (32 px/block) for this style, or null for FRAMELESS (0 texture budget).
+	 */
+	public @Nullable ResourceLocation sheetTexture() {
+		return sheetFrames != null ? sheetFrames[0] : null;
+	}
+
+	public @Nullable ResourceLocation sheetTexture(int frameIndex) {
+		if (sheetFrames == null || sheetFrames.length == 0) return null;
+		return sheetFrames[Math.floorMod(frameIndex, sheetFrames.length)];
+	}
+
 	public ResourceLocation texture() {
-		return texture;
+		ResourceLocation s = sheetTexture();
+		return s != null ? s : EndlessPaintingsMod.id("textures/entity/painting_frame.png");
 	}
 
 	public String translationKey() {
-		return "item.endless_paintings." + id + "_frame";
+		return "frame_style.endless_paintings." + id;
+	}
+
+	public static List<String> allIds() {
+		return Arrays.stream(values()).map(FrameStyle::getSerializedName).toList();
+	}
+
+	public static List<FrameStyle> materialStyles() {
+		return Arrays.stream(values()).filter(s -> !s.isFrameless()).toList();
+	}
+
+	/**
+	 * Strict lookup used for server-side validation of client payloads and NBT sanitization.
+	 */
+	public static Optional<FrameStyle> tryByName(@Nullable String name) {
+		if (name == null || name.isBlank() || name.length() > MAX_ID_LENGTH) {
+			return Optional.empty();
+		}
+		String lower = name.trim().toLowerCase(Locale.ROOT);
+		for (FrameStyle s : values()) {
+			if (s.id.equals(lower)) {
+				return Optional.of(s);
+			}
+		}
+		return Optional.empty();
+	}
+
+	public static FrameStyle byNameWithWarn(@Nullable String name) {
+		if (name == null || name.isBlank()) {
+			return DEFAULT;
+		}
+		Optional<FrameStyle> parsed = tryByName(name);
+		if (parsed.isPresent()) {
+			return parsed.get();
+		}
+		EndlessPaintingsMod.LOGGER.warn("Unknown FrameStyle '{}', falling back to default '{}'", name, DEFAULT.id);
+		return DEFAULT;
+	}
+
+	public static FrameStyle byNameSafe(@Nullable String name) {
+		return tryByName(name).orElse(DEFAULT);
 	}
 
 	public static FrameStyle byOrdinalSafe(int ordinal) {
 		FrameStyle[] all = values();
 		if (ordinal < 0 || ordinal >= all.length) {
-			return OAK;
+			return DEFAULT;
 		}
 		return all[ordinal];
-	}
-
-	public static FrameStyle byNameSafe(String name) {
-		if (name == null) return OAK;
-		String lower = name.toLowerCase(Locale.ROOT);
-		for (FrameStyle s : values()) {
-			if (s.id.equals(lower)) return s;
-		}
-		return OAK;
 	}
 }

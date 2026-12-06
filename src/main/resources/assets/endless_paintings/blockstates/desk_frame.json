@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "endless_paintings:block/desk_frame" },
+    "facing=east":  { "model": "endless_paintings:block/desk_frame", "y": 90 },
+    "facing=south": { "model": "endless_paintings:block/desk_frame", "y": 180 },
+    "facing=west":  { "model": "endless_paintings:block/desk_frame", "y": 270 }
+  }
+}

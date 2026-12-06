@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["GGG", " T ", " G "],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "T": { "item": "minecraft:glowstone_dust" }
+  },
+  "result": { "id": "endless_paintings:gallery_lamp", "count": 2 }
+}

@@ -26,5 +26,7 @@ Thumbs.db
 *.broken
 __pycache__/
 
-# Local asset generation tools
+# Local asset generation tools & showcase launcher
 tools/
+screenshots/
+*.exe

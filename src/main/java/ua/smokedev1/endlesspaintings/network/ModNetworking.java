@@ -46,6 +46,7 @@ public final class ModNetworking {
 	private static final Map<UUID, Long> LAST_DRAFT_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_FINISH_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_ADMIN_MS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> SESSION_SPENT_PAINT = new ConcurrentHashMap<>();
 
 	private ModNetworking() {
 	}
@@ -58,6 +59,8 @@ public final class ModNetworking {
 		PayloadTypeRegistry.playC2S().register(AdminPaintingActionPayload.TYPE, AdminPaintingActionPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(RequestImagePayload.TYPE, RequestImagePayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ImageChunkAckPayload.TYPE, ImageChunkAckPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(ua.smokedev1.endlesspaintings.network.payload.AdjustEaselPaintPayload.TYPE,
+				ua.smokedev1.endlesspaintings.network.payload.AdjustEaselPaintPayload.STREAM_CODEC);
 
 		// S2C Payloads
 		PayloadTypeRegistry.playS2C().register(EaselDraftSyncPayload.TYPE, EaselDraftSyncPayload.STREAM_CODEC);
@@ -73,6 +76,8 @@ public final class ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(AdminPaintingActionPayload.TYPE, ModNetworking::handleAdminAction);
 		ServerPlayNetworking.registerGlobalReceiver(RequestImagePayload.TYPE, ModNetworking::handleRequestImage);
 		ServerPlayNetworking.registerGlobalReceiver(ImageChunkAckPayload.TYPE, ModNetworking::handleChunkAck);
+		ServerPlayNetworking.registerGlobalReceiver(ua.smokedev1.endlesspaintings.network.payload.AdjustEaselPaintPayload.TYPE,
+				ModNetworking::handleAdjustPaint);
 
 		ServerLifecycleEvents.SERVER_STARTED.register(ModNetworking::onServerStarted);
 		ServerLifecycleEvents.SERVER_STOPPING.register(ModNetworking::onServerStopping);
@@ -82,6 +87,7 @@ public final class ModNetworking {
 			LAST_DRAFT_MS.remove(pid);
 			LAST_FINISH_MS.remove(pid);
 			LAST_ADMIN_MS.remove(pid);
+			SESSION_SPENT_PAINT.remove(pid);
 			ImageTransferManager tm = transferManager;
 			if (tm != null) tm.onPlayerDisconnect(pid);
 		});
@@ -241,10 +247,13 @@ public final class ModNetworking {
 			byte[] bytes = loaded.get();
 			server.execute(() -> {
 				BlockEntity be = level.getBlockEntity(pos);
-				if (be instanceof EaselBlockEntity current && !current.isRemoved()
-						&& current.getItem(EaselBlockEntity.SLOT_INPUT).is(ua.smokedev1.endlesspaintings.registry.ModItems.UNFINISHED_PAINTING)) {
-					current.setDraft(size, bytes);
-					broadcastDraftPrivacyAware(server, current);
+				if (be instanceof EaselBlockEntity current && !current.isRemoved()) {
+					var inStack = current.getItem(EaselBlockEntity.SLOT_INPUT);
+					if (inStack.is(ua.smokedev1.endlesspaintings.registry.ModItems.UNFINISHED_PAINTING)
+							|| inStack.is(ua.smokedev1.endlesspaintings.registry.ModItems.CUSTOM_PAINTING)) {
+						current.setDraft(size, bytes);
+						broadcastDraftPrivacyAware(server, current);
+					}
 				}
 			});
 		});
@@ -328,6 +337,8 @@ public final class ModNetworking {
 		if (sizeIdx < 0 || sizeIdx >= PaintingSize.values().length) return;
 
 		PaintingSize size = PaintingSize.values()[sizeIdx];
+		// Newly finished paintings start FRAMELESS; players physically install crafted frames on hung paintings!
+		FrameStyle validatedStyle = FrameStyle.FRAMELESS;
 		BlockPos easelPos = menu.getEaselPos().immutable();
 		int containerId = menu.containerId;
 		UUID playerUuid = player.getUUID();
@@ -382,11 +393,18 @@ public final class ModNetworking {
 						playerUuid,
 						PaintingData.sanitizeText(playerName, PaintingData.MAX_AUTHOR_LENGTH),
 						0.0F, 0.0F, 1.0F, 1.0F,
-						FrameStyle.OAK
+						validatedStyle,
+						java.time.Instant.now().getEpochSecond(),
+						false
 				);
 				if (easel.applyPaintingResult(data)) {
 					currentMenu.broadcastChanges();
 					broadcastDraftPrivacyAware(server, easel);
+					ua.smokedev1.endlesspaintings.registry.ModAdvancements.grant(current, "first_masterpiece");
+					UUID owner = easel.getOwnerUuid();
+					if (owner != null && !owner.equals(current.getUUID())) {
+						ua.smokedev1.endlesspaintings.registry.ModAdvancements.grant(current, "collaboration");
+					}
 				}
 			});
 		});
@@ -513,7 +531,7 @@ public final class ModNetworking {
 			String author = meta.map(WorldImageStorage.ImageMeta::uploaderName).orElse("Unknown");
 			PaintingData data = PaintingData.sanitized(
 					hash, wBlk, hBlk, FitMode.CONTAIN, "", PaintingData.UNKNOWN_AUTHOR, author,
-					0.0F, 0.0F, 1.0F, 1.0F, FrameStyle.OAK
+					0.0F, 0.0F, 1.0F, 1.0F, FrameStyle.FRAMELESS
 			);
 			net.minecraft.world.item.ItemStack copy = new net.minecraft.world.item.ItemStack(ua.smokedev1.endlesspaintings.registry.ModItems.CUSTOM_PAINTING, 1);
 			copy.set(ua.smokedev1.endlesspaintings.registry.ModDataComponents.PAINTING_DATA, data);
@@ -532,6 +550,46 @@ public final class ModNetworking {
 		if (tm == null || io == null) return;
 		UUID playerUuid = player.getUUID();
 		io.execute(() -> tm.onRequestImage(playerUuid, hash));
+	}
+
+	private static void handleAdjustPaint(ua.smokedev1.endlesspaintings.network.payload.AdjustEaselPaintPayload payload, ServerPlayNetworking.Context context) {
+		ServerPlayer player = context.player();
+		int rawDelta = payload.delta();
+		if (rawDelta == 0 || player.hasInfiniteMaterials()) {
+			return;
+		}
+		int clamped = net.minecraft.util.Mth.clamp(rawDelta, -EaselBlockEntity.MAX_PAINT, EaselBlockEntity.MAX_PAINT);
+		context.server().execute(() -> {
+			if (!(player.containerMenu instanceof ua.smokedev1.endlesspaintings.menu.EaselMenu menu)) {
+				return;
+			}
+			if (!menu.getEaselPos().equals(payload.easelPos()) || !menu.stillValid(player)) {
+				return;
+			}
+			if (!(player.level().getBlockEntity(payload.easelPos()) instanceof EaselBlockEntity easel)) {
+				return;
+			}
+			EaselBlockEntity base = easel.resolveLower();
+			if (base == null || !base.canAccess(player)) {
+				return;
+			}
+			UUID pid = player.getUUID();
+			if (clamped < 0) {
+				int spend = Math.min(-clamped, base.getPaintLevel());
+				if (spend > 0) {
+					base.adjustPaint(-spend);
+					SESSION_SPENT_PAINT.merge(pid, spend, (a, b) -> Math.min(EaselBlockEntity.MAX_PAINT * 4, a + b));
+				}
+			} else {
+				// Anti-exploit: Undo refunds can never exceed paint actually spent in this session
+				int maxRefund = SESSION_SPENT_PAINT.getOrDefault(pid, 0);
+				int refund = Math.min(clamped, maxRefund);
+				if (refund > 0) {
+					base.adjustPaint(refund);
+					SESSION_SPENT_PAINT.put(pid, maxRefund - refund);
+				}
+			}
+		});
 	}
 
 	private static void handleChunkAck(ImageChunkAckPayload payload, ServerPlayNetworking.Context context) {

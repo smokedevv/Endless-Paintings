@@ -14,20 +14,62 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 
 public record ClientConfig(
 		boolean downloadOnlinePaintings,
 		long maxDiskCacheBytes,
-		long maxTextureMemoryBytes
+		long maxTextureMemoryBytes,
+		OrnamentOverlapMode ornamentOverlap
 ) {
 	private static final Logger LOGGER = LoggerFactory.getLogger(EndlessPaintingsMod.MOD_ID + "/client-config");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+
+	public ClientConfig {
+		if (ornamentOverlap == null) {
+			ornamentOverlap = OrnamentOverlapMode.FULL;
+		}
+	}
+
+	public ClientConfig(boolean downloadOnlinePaintings, long maxDiskCacheBytes, long maxTextureMemoryBytes) {
+		this(downloadOnlinePaintings, maxDiskCacheBytes, maxTextureMemoryBytes, OrnamentOverlapMode.FULL);
+	}
+
+	public enum OrnamentOverlapMode {
+		FULL,
+		BORDER_ONLY,
+		OFF;
+
+		public String translationKey() {
+			return "config.endless_paintings.ornament_overlap." + name().toLowerCase(Locale.ROOT);
+		}
+
+		public OrnamentOverlapMode next() {
+			OrnamentOverlapMode[] all = values();
+			return all[(ordinal() + 1) % all.length];
+		}
+
+		public static OrnamentOverlapMode parseSafe(String raw) {
+			if (raw == null || raw.isBlank()) return FULL;
+			try {
+				return valueOf(raw.trim().toUpperCase(Locale.ROOT));
+			} catch (IllegalArgumentException e) {
+				LOGGER.warn("Invalid client config ornamentOverlap '{}', falling back to FULL", raw);
+				return FULL;
+			}
+		}
+	}
+
+	public ClientConfig withOrnamentOverlap(OrnamentOverlapMode mode) {
+		return new ClientConfig(downloadOnlinePaintings, maxDiskCacheBytes, maxTextureMemoryBytes, mode != null ? mode : OrnamentOverlapMode.FULL);
+	}
 
 	public static ClientConfig defaults() {
 		return new ClientConfig(
 				true,
 				268_435_456L, // 256 MiB
-				67_108_864L   // 64 MiB
+				67_108_864L,  // 64 MiB
+				OrnamentOverlapMode.FULL
 		);
 	}
 
@@ -46,7 +88,8 @@ public record ClientConfig(
 			boolean download = raw.downloadOnlinePaintings != null ? raw.downloadOnlinePaintings : def.downloadOnlinePaintings;
 			long disk = clampLong("maxDiskCacheBytes", raw.maxDiskCacheBytes, def.maxDiskCacheBytes, 16_777_216L, 2_147_483_648L);
 			long mem = clampLong("maxTextureMemoryBytes", raw.maxTextureMemoryBytes, def.maxTextureMemoryBytes, 16_777_216L, 536_870_912L);
-			return new ClientConfig(download, disk, mem);
+			OrnamentOverlapMode overlap = OrnamentOverlapMode.parseSafe(raw.ornamentOverlap);
+			return new ClientConfig(download, disk, mem, overlap);
 		} catch (IOException | JsonParseException e) {
 			LOGGER.error("Failed to read client config at {}: {}. Backing up and using defaults.", path, e.getMessage());
 			try {
@@ -72,6 +115,7 @@ public record ClientConfig(
 				r.downloadOnlinePaintings = config.downloadOnlinePaintings;
 				r.maxDiskCacheBytes = config.maxDiskCacheBytes;
 				r.maxTextureMemoryBytes = config.maxTextureMemoryBytes;
+				r.ornamentOverlap = config.ornamentOverlap.name();
 				GSON.toJson(r, writer);
 			}
 			Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
@@ -96,5 +140,6 @@ public record ClientConfig(
 		Boolean downloadOnlinePaintings;
 		Long maxDiskCacheBytes;
 		Long maxTextureMemoryBytes;
+		String ornamentOverlap;
 	}
 }

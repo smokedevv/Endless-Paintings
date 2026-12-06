@@ -1,0 +1,17 @@
+{
+  "display": {
+    "icon": { "id": "endless_paintings:easel" },
+    "title": { "translate": "advancement.endless_paintings.root.title" },
+    "description": { "translate": "advancement.endless_paintings.root.desc" },
+    "background": "minecraft:textures/block/oak_planks.png",
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "has_easel": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": { "items": [{ "items": "endless_paintings:easel" }] }
+    }
+  }
+}

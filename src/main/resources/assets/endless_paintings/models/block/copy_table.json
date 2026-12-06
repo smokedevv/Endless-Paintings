@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "up": "endless_paintings:block/copy_table_top",
+    "down": "endless_paintings:block/easel_dark",
+    "north": "endless_paintings:block/copy_table_front",
+    "south": "endless_paintings:block/copy_table_side",
+    "east": "endless_paintings:block/copy_table_side",
+    "west": "endless_paintings:block/copy_table_side",
+    "particle": "endless_paintings:block/copy_table_top"
+  }
+}

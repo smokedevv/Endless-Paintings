@@ -28,6 +28,15 @@ public final class ModDataComponents {
 					.build()
 	);
 
+	public static final DataComponentType<Integer> PAINT_AMOUNT = Registry.register(
+			BuiltInRegistries.DATA_COMPONENT_TYPE,
+			EndlessPaintingsMod.id("paint_amount"),
+			DataComponentType.<Integer>builder()
+					.persistent(com.mojang.serialization.Codec.INT)
+					.networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.VAR_INT)
+					.build()
+	);
+
 	private ModDataComponents() {
 	}
 

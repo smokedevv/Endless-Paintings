@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["RBY", " I ", " I "],
+  "key": {
+    "R": { "item": "minecraft:red_dye" },
+    "B": { "item": "minecraft:blue_dye" },
+    "Y": { "item": "minecraft:yellow_dye" },
+    "I": { "item": "minecraft:iron_ingot" }
+  },
+  "result": { "id": "endless_paintings:paint_can", "count": 2 }
+}

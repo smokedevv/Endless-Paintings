@@ -51,6 +51,11 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private static final int GUI_W = 310;
 	private static final int GUI_H = 232;
 	private static final ResourceLocation STUDIO_GUI_TEX = EndlessPaintingsMod.id("textures/gui/easel_studio.png");
+	private static final ResourceLocation BUCKET_WIDGET_TEX = EndlessPaintingsMod.id("textures/gui/easel_paint_bucket.png");
+	private static final int BUCKET_W = 42;
+	private static final int BUCKET_H = 68;
+	private static final int BUCKET_OFFSET_X = -40;
+	private static final int BUCKET_OFFSET_Y = 18;
 	private static final ResourceLocation PAINT_ICONS = EndlessPaintingsMod.id("textures/gui/paint_icons.png");
 	private static final int ICON_ATLAS_W = 288;
 	private static final int ICON_ATLAS_H = 12;
@@ -108,14 +113,25 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		}
 	}
 
-	// Pixel canvas state (ARGB 0xFFRRGGBB)
+	// 3-layer pixel canvas (0=BG opaque linen, 1=Main transparent, 2=Details transparent) + flattened composite
+	private static final int LAYER_COUNT = 3;
 	private PaintingSize selectedSize = PaintingSize.S2X2;
 	private int canvasW = selectedSize.width() * PIXELS_PER_BLOCK;
 	private int canvasH = selectedSize.height() * PIXELS_PER_BLOCK;
+	private int[][] layers = new int[LAYER_COUNT][];
+	private final boolean[] layerVisible = {true, true, true};
+	private int activeLayer = 1;
 	private int[] pixels = new int[canvasW * canvasH];
 	private boolean canvasDirty = false;
 	private boolean draftModified = false;
 	private int autosaveTicks = 0;
+
+	// Symmetry mode: 0=OFF, 1=X, 2=Y, 3=X+Y
+	private int symmetryMode = 0;
+	// Custom client palettes (4x16)
+	private int[][] customPalettes;
+	private int activePaletteIndex = 0;
+	private boolean updatingHexFromColor = false;
 
 	// Dynamic textures (always released in onClose)
 	private @Nullable DynamicTexture canvasTexture;
@@ -125,18 +141,64 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private @Nullable DynamicTexture hueTexture;
 	private @Nullable ResourceLocation hueTextureId;
 
-	// Undo / Redo stacks
-	private final Deque<int[]> undoStack = new ArrayDeque<>();
-	private final Deque<int[]> redoStack = new ArrayDeque<>();
+	// Undo / Redo stacks (deep 3-layer snapshots)
+	private static final int MAX_CACHED_SESSIONS = 8;
+	private static final java.util.Map<net.minecraft.core.BlockPos, SavedSession> SESSION_CACHE =
+			new java.util.LinkedHashMap<>(MAX_CACHED_SESSIONS, 0.75F, true) {
+				@Override
+				protected boolean removeEldestEntry(java.util.Map.Entry<net.minecraft.core.BlockPos, SavedSession> eldest) {
+					return size() > MAX_CACHED_SESSIONS;
+				}
+			};
+
+	private record SavedSession(
+			PaintingSize size,
+			int canvasW,
+			int canvasH,
+			int[][] layers,
+			boolean[] layerVisible,
+			int activeLayer,
+			java.util.List<int[][]> undoStack,
+			java.util.List<int[][]> redoStack,
+			java.util.List<Integer> undoPaintCosts,
+			java.util.List<Integer> redoPaintCosts,
+			int symmetryMode,
+			int flattenedDigest
+	) {
+	}
+
+	public static void clearSessionCache() {
+		SESSION_CACHE.clear();
+	}
+
+	private final Deque<int[][]> undoStack = new ArrayDeque<>();
+	private final Deque<int[][]> redoStack = new ArrayDeque<>();
+	private final Deque<Integer> undoPaintCosts = new ArrayDeque<>();
+	private final Deque<Integer> redoPaintCosts = new ArrayDeque<>();
+	private static final net.minecraft.world.item.ItemStack GHOST_PAINT_BUCKET =
+			new net.minecraft.world.item.ItemStack(ua.smokedev1.endlesspaintings.registry.ModItems.PAINT_BUCKET);
+
+	private int localPaintDelta = 0;
+	private int currentStrokeSpent = 0;
+	private int outOfPaintTicks = 0;
+
+	// Remembered player preferences across Easel openings (color, palette, tool, brush size)
+	private static float rememberedHue = 0.08f;
+	private static float rememberedSat = 0.72f;
+	private static float rememberedVal = 0.45f;
+	private static int rememberedColor = 0xFF734520;
+	private static int rememberedPaletteIndex = 0;
+	private static Tool rememberedTool = Tool.BRUSH;
+	private static int rememberedBrushSizeIndex = 1;
 
 	// Active tool & color state
-	private Tool activeTool = Tool.BRUSH;
-	private int brushSizeIndex = 1; // 2px default
+	private Tool activeTool = rememberedTool;
+	private int brushSizeIndex = rememberedBrushSizeIndex;
 	private boolean shapeFilled = false;
-	private float hue = 0.08f; // warm umber default
-	private float sat = 0.72f;
-	private float val = 0.45f;
-	private int activeColor = 0xFF734520;
+	private float hue = rememberedHue;
+	private float sat = rememberedSat;
+	private float val = rememberedVal;
+	private int activeColor = rememberedColor;
 
 	// Zoom & pan
 	private float zoom = 1.0f;
@@ -158,6 +220,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	// UI widgets
 	private EditBox titleBox;
 	private EditBox trustedNameBox;
+	private EditBox hexBox;
 	private Button createButton;
 	private Button accessToggleButton;
 	private Button accessModeButton;
@@ -168,6 +231,8 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private Button undoButton;
 	private Button redoButton;
 	private Button zoomResetButton;
+	private Button symmetryButton;
+	private Button paletteCycleButton;
 	private final Button[] removeTrustedButtons = new Button[EaselBlockEntity.MAX_TRUSTED_PLAYERS];
 
 	private boolean showAccessPanel = false;
@@ -183,8 +248,45 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		this.titleLabelY = 6;
 		this.inventoryLabelX = 74;
 		this.inventoryLabelY = 140;
-		Arrays.fill(this.pixels, LINEN_BG);
-		this.activeColor = hsvToRgb(hue, sat, val);
+		this.customPalettes = ua.smokedev1.endlesspaintings.client.config.ClientPaletteStorage.load();
+		this.activePaletteIndex = Math.max(0, Math.min(rememberedPaletteIndex, this.customPalettes.length - 1));
+		initLayersBlank(canvasW, canvasH);
+		this.activeColor = rememberedColor;
+	}
+
+	private void initLayersBlank(int w, int h) {
+		this.layers = new int[LAYER_COUNT][];
+		this.layers[0] = new int[w * h];
+		Arrays.fill(this.layers[0], LINEN_BG);
+		for (int l = 1; l < LAYER_COUNT; l++) {
+			this.layers[l] = new int[w * h];
+		}
+		this.pixels = new int[w * h];
+		flattenLayers();
+	}
+
+	private void flattenLayers() {
+		int len = canvasW * canvasH;
+		if (pixels.length != len) pixels = new int[len];
+		Arrays.fill(pixels, LINEN_BG);
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			if (!layerVisible[l]) continue;
+			int[] src = layers[l];
+			for (int i = 0; i < len; i++) {
+				int c = src[i];
+				if ((c >>> 24) != 0) {
+					pixels[i] = 0xFF000000 | (c & 0x00FFFFFF);
+				}
+			}
+		}
+	}
+
+	private int[][] cloneLayers() {
+		int[][] snap = new int[LAYER_COUNT][];
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			snap[l] = layers[l].clone();
+		}
+		return snap;
 	}
 
 	@Override
@@ -227,16 +329,16 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		this.accessToggleButton = addRenderableWidget(new OakButton(lx + 244, ty + 3, 60, 13, Component.translatable("gui.endless_paintings.access"), b -> {
 			showAccessPanel = !showAccessPanel;
 			updateRightPanelVisibility();
-		}, 18));
+		}, 18, true, false));
 
 		// Right panel (Normal): Title box + Create button with checkmark icon
 		this.titleBox = new EditBox(this.font, lx + 218, ty + 100, 82, 12, Component.translatable("gui.endless_paintings.title_label"));
 		this.titleBox.setMaxLength(PaintingData.MAX_TITLE_LENGTH);
 		this.titleBox.setBordered(false);
-		this.titleBox.setTextColor(0xF5EFE6);
+		this.titleBox.setTextColor(0xFFF6E8);
 		addRenderableWidget(this.titleBox);
 
-		this.createButton = addRenderableWidget(new OakButton(lx + 216, ty + 118, 86, 22, Component.translatable("gui.endless_paintings.create"), b -> submitPainting(), 19));
+		this.createButton = addRenderableWidget(new OakButton(lx + 216, ty + 118, 86, 22, Component.translatable("gui.endless_paintings.create"), b -> submitPainting(), 19, false, true));
 
 		// Right panel (Access): Mode cycle, trusted remove buttons, add player box + button
 		this.accessModeButton = addRenderableWidget(new OakButton(lx + 216, ty + 22, 86, 16, currentAccessModeLabel(), b -> cycleAccessMode()));
@@ -254,7 +356,72 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 
 		this.addTrustedButton = addRenderableWidget(new OakButton(lx + 216, ty + 118, 86, 18, Component.translatable("gui.endless_paintings.add_player"), b -> addTrustedPlayer()));
 
+		// Bottom-right Studio Pro panel (right of player inventory): Symmetry, HEX #RRGGBB, Custom Palettes
+		this.symmetryButton = addRenderableWidget(new OakButton(lx + 242, ty + 172, 62, 14, symmetryLabel(), b -> cycleSymmetry(), -1));
+
+		this.hexBox = new EditBox(this.font, lx + 244, ty + 191, 58, 12, Component.literal("#RRGGBB"));
+		this.hexBox.setMaxLength(7);
+		this.hexBox.setBordered(false);
+		this.hexBox.setTextColor(0xF5EFE6);
+		this.hexBox.setValue(formatHex(activeColor));
+		this.hexBox.setResponder(this::onHexTyped);
+		addRenderableWidget(this.hexBox);
+
+		this.paletteCycleButton = addRenderableWidget(new OakButton(lx + 242, ty + 208, 62, 14, paletteLabel(), b -> cyclePalette(), -1));
+
 		updateRightPanelVisibility();
+	}
+
+	private Component symmetryLabel() {
+		return switch (symmetryMode) {
+			case 1 -> Component.translatable("gui.endless_paintings.sym_x");
+			case 2 -> Component.translatable("gui.endless_paintings.sym_y");
+			case 3 -> Component.translatable("gui.endless_paintings.sym_xy");
+			default -> Component.translatable("gui.endless_paintings.sym_off");
+		};
+	}
+
+	private void cycleSymmetry() {
+		symmetryMode = (symmetryMode + 1) % 4;
+		if (symmetryButton != null) symmetryButton.setMessage(symmetryLabel());
+	}
+
+	private Component paletteLabel() {
+		return Component.translatable("gui.endless_paintings.palette_n", activePaletteIndex + 1);
+	}
+
+	private void cyclePalette() {
+		activePaletteIndex = (activePaletteIndex + 1) % ua.smokedev1.endlesspaintings.client.config.ClientPaletteStorage.PALETTE_COUNT;
+		if (paletteCycleButton != null) paletteCycleButton.setMessage(paletteLabel());
+	}
+
+	private static String formatHex(int argb) {
+		return String.format("#%06X", argb & 0x00FFFFFF);
+	}
+
+	private void syncHexBox() {
+		if (hexBox == null) return;
+		updatingHexFromColor = true;
+		hexBox.setValue(formatHex(activeColor));
+		updatingHexFromColor = false;
+	}
+
+	private void onHexTyped(String raw) {
+		if (updatingHexFromColor || raw == null) return;
+		String s = raw.trim();
+		if (s.startsWith("#")) s = s.substring(1);
+		if (s.length() == 6) {
+			try {
+				int rgb = Integer.parseInt(s, 16);
+				this.activeColor = 0xFF000000 | (rgb & 0x00FFFFFF);
+				float[] hsv = rgbToHsv(this.activeColor);
+				this.hue = hsv[0];
+				this.sat = hsv[1];
+				this.val = hsv[2];
+				refreshSvTexture();
+			} catch (NumberFormatException ignored) {
+			}
+		}
 	}
 
 	public void onDraftSynced(EaselDraftSyncPayload payload) {
@@ -274,9 +441,12 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	private void resetLocalCanvas() {
-		Arrays.fill(pixels, LINEN_BG);
+		initLayersBlank(canvasW, canvasH);
 		undoStack.clear();
 		redoStack.clear();
+		undoPaintCosts.clear();
+		redoPaintCosts.clear();
+		SESSION_CACHE.remove(menu.getEaselPos());
 		paintingStroke = false;
 		canvasDirty = true;
 		draftModified = false;
@@ -290,22 +460,55 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			resizeCanvas(size, false);
 			int w = Math.min(bi.getWidth(), canvasW);
 			int h = Math.min(bi.getHeight(), canvasH);
-			Arrays.fill(pixels, LINEN_BG);
+			int[] incoming = new int[canvasW * canvasH];
+			Arrays.fill(incoming, LINEN_BG);
 			for (int y = 0; y < h; y++) {
 				for (int x = 0; x < w; x++) {
-					pixels[y * canvasW + x] = 0xFF000000 | (bi.getRGB(x, y) & 0x00FFFFFF);
+					incoming[y * canvasW + x] = 0xFF000000 | (bi.getRGB(x, y) & 0x00FFFFFF);
 				}
 			}
+
+			SavedSession cached = SESSION_CACHE.get(menu.getEaselPos());
+			if (cached != null && cached.size() == size && cached.canvasW() == canvasW && cached.canvasH() == canvasH
+					&& cached.flattenedDigest() == Arrays.hashCode(incoming)) {
+				this.layers = deepCopyLayers(cached.layers());
+				System.arraycopy(cached.layerVisible(), 0, this.layerVisible, 0, LAYER_COUNT);
+				this.activeLayer = cached.activeLayer();
+				this.undoStack.clear();
+				for (int[][] snap : cached.undoStack()) this.undoStack.addLast(deepCopyLayers(snap));
+				this.redoStack.clear();
+				for (int[][] snap : cached.redoStack()) this.redoStack.addLast(deepCopyLayers(snap));
+				this.undoPaintCosts.clear();
+				this.undoPaintCosts.addAll(cached.undoPaintCosts());
+				this.redoPaintCosts.clear();
+				this.redoPaintCosts.addAll(cached.redoPaintCosts());
+				this.symmetryMode = cached.symmetryMode();
+				if (symmetryButton != null) symmetryButton.setMessage(symmetryLabel());
+			} else {
+				initLayersBlank(canvasW, canvasH);
+				System.arraycopy(incoming, 0, layers[0], 0, incoming.length);
+				undoStack.clear();
+				redoStack.clear();
+				undoPaintCosts.clear();
+				redoPaintCosts.clear();
+			}
+			flattenLayers();
 			canvasDirty = true;
 			draftModified = false;
-			undoStack.clear();
-			redoStack.clear();
 			if (canvasSizeButton != null) {
 				canvasSizeButton.setMessage(Component.literal(selectedSize.label()));
 			}
 		} catch (Exception e) {
 			EndlessPaintingsMod.LOGGER.warn("Failed to load easel draft in Paint Studio: {}", e.getMessage());
 		}
+	}
+
+	private static int[][] deepCopyLayers(int[][] src) {
+		int[][] copy = new int[src.length][];
+		for (int i = 0; i < src.length; i++) {
+			copy[i] = Arrays.copyOf(src[i], src[i].length);
+		}
+		return copy;
 	}
 
 	private @Nullable EaselBlockEntity getEaselBlockEntity() {
@@ -371,6 +574,9 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	@Override
 	protected void containerTick() {
 		super.containerTick();
+		if (outOfPaintTicks > 0) {
+			outOfPaintTicks--;
+		}
 		boolean hasCanvas = menu.hasInputCanvas();
 		if (hadInputCanvas && !hasCanvas) {
 			resetLocalCanvas();
@@ -418,26 +624,31 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private void resizeCanvas(PaintingSize newSize, boolean preserveArt) {
 		int newW = newSize.width() * PIXELS_PER_BLOCK;
 		int newH = newSize.height() * PIXELS_PER_BLOCK;
-		if (newSize == selectedSize && pixels.length == newW * newH) {
+		if (newSize == selectedSize && layers[0].length == newW * newH) {
 			return;
 		}
-		int[] nextPixels = new int[newW * newH];
-		Arrays.fill(nextPixels, LINEN_BG);
-		if (preserveArt && pixels.length == canvasW * canvasH) {
-			int copyW = Math.min(canvasW, newW);
-			int copyH = Math.min(canvasH, newH);
-			int srcOffX = (canvasW - copyW) / 2;
-			int srcOffY = (canvasH - copyH) / 2;
-			int dstOffX = (newW - copyW) / 2;
-			int dstOffY = (newH - copyH) / 2;
-			for (int y = 0; y < copyH; y++) {
-				System.arraycopy(pixels, (srcOffY + y) * canvasW + srcOffX, nextPixels, (dstOffY + y) * newW + dstOffX, copyW);
+		int[][] nextLayers = new int[LAYER_COUNT][];
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			nextLayers[l] = new int[newW * newH];
+			if (l == 0) Arrays.fill(nextLayers[l], LINEN_BG);
+			if (preserveArt && layers[l].length == canvasW * canvasH) {
+				int copyW = Math.min(canvasW, newW);
+				int copyH = Math.min(canvasH, newH);
+				int srcOffX = (canvasW - copyW) / 2;
+				int srcOffY = (canvasH - copyH) / 2;
+				int dstOffX = (newW - copyW) / 2;
+				int dstOffY = (newH - copyH) / 2;
+				for (int y = 0; y < copyH; y++) {
+					System.arraycopy(layers[l], (srcOffY + y) * canvasW + srcOffX, nextLayers[l], (dstOffY + y) * newW + dstOffX, copyW);
+				}
 			}
 		}
 		this.selectedSize = newSize;
 		this.canvasW = newW;
 		this.canvasH = newH;
-		this.pixels = nextPixels;
+		this.layers = nextLayers;
+		this.pixels = new int[newW * newH];
+		flattenLayers();
 		this.undoStack.clear();
 		this.redoStack.clear();
 		releaseCanvasTexture();
@@ -448,7 +659,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private void clearCanvas() {
 		if (!menu.hasInputCanvas()) return;
 		pushUndoSnapshot();
-		Arrays.fill(pixels, LINEN_BG);
+		Arrays.fill(layers[activeLayer], activeLayer == 0 ? LINEN_BG : 0);
 		canvasDirty = true;
 		draftModified = true;
 	}
@@ -459,26 +670,85 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		this.panY = 0.0f;
 	}
 
+	private boolean isInfinitePaint() {
+		return this.minecraft != null && this.minecraft.player != null && this.minecraft.player.hasInfiniteMaterials();
+	}
+
+	private int getAvailablePaint() {
+		return Math.max(0, menu.getPaintLevel() + localPaintDelta);
+	}
+
+	private boolean trySpendPaintPixel() {
+		if (isInfinitePaint()) {
+			return true;
+		}
+		if (getAvailablePaint() <= 0) {
+			outOfPaintTicks = 45;
+			return false;
+		}
+		localPaintDelta--;
+		currentStrokeSpent++;
+		return true;
+	}
+
+	private void flushPaintDelta() {
+		if (localPaintDelta != 0 && !isInfinitePaint()) {
+			ClientPlayNetworking.send(new ua.smokedev1.endlesspaintings.network.payload.AdjustEaselPaintPayload(
+					menu.getEaselPos(), localPaintDelta));
+			localPaintDelta = 0;
+		}
+	}
+
+	private void finalizeStrokePaintCost() {
+		if (!undoPaintCosts.isEmpty()) {
+			undoPaintCosts.pop();
+			undoPaintCosts.push(currentStrokeSpent);
+		}
+		currentStrokeSpent = 0;
+		flushPaintDelta();
+	}
+
 	private void pushUndoSnapshot() {
 		if (undoStack.size() >= MAX_UNDO_STEPS) {
 			undoStack.removeLast();
+			if (!undoPaintCosts.isEmpty()) undoPaintCosts.removeLast();
 		}
-		undoStack.push(pixels.clone());
+		undoStack.push(cloneLayers());
+		undoPaintCosts.push(0);
+		currentStrokeSpent = 0;
 		redoStack.clear();
+		redoPaintCosts.clear();
 	}
 
 	private void performUndo() {
 		if (!menu.hasInputCanvas() || undoStack.isEmpty()) return;
-		redoStack.push(pixels.clone());
-		pixels = undoStack.pop();
+		int spent = undoPaintCosts.isEmpty() ? 0 : undoPaintCosts.pop();
+		redoStack.push(cloneLayers());
+		redoPaintCosts.push(spent);
+		layers = undoStack.pop();
+		if (spent > 0 && !isInfinitePaint()) {
+			localPaintDelta += spent;
+			flushPaintDelta();
+		}
 		canvasDirty = true;
 		draftModified = true;
 	}
 
 	private void performRedo() {
 		if (!menu.hasInputCanvas() || redoStack.isEmpty()) return;
-		undoStack.push(pixels.clone());
-		pixels = redoStack.pop();
+		int cost = redoPaintCosts.isEmpty() ? 0 : redoPaintCosts.peek();
+		if (cost > 0 && !isInfinitePaint() && getAvailablePaint() < cost) {
+			outOfPaintTicks = 45;
+			return;
+		}
+		if (!redoPaintCosts.isEmpty()) redoPaintCosts.pop();
+		undoStack.push(cloneLayers());
+		undoPaintCosts.push(cost);
+		layers = redoStack.pop();
+		if (cost > 0 && !isInfinitePaint()) {
+			localPaintDelta -= cost;
+			flushPaintDelta();
+		}
 		canvasDirty = true;
 		draftModified = true;
 	}
@@ -540,13 +810,16 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 				menu.containerId,
 				(byte) selectedSize.ordinal(),
 				title,
+				ua.smokedev1.endlesspaintings.data.FrameStyle.FRAMELESS.getSerializedName(),
 				png
 		));
 		draftModified = false;
+		SESSION_CACHE.remove(menu.getEaselPos());
 	}
 
 	private byte @Nullable [] encodeCanvasPng() {
 		try {
+			flattenLayers();
 			byte[] full = writePng(pixels, canvasW, canvasH, 0xFF);
 			if (full.length <= SaveEaselDraftPayload.MAX_DRAFT_PNG_BYTES) {
 				return full;
@@ -666,10 +939,10 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		int maxY = Math.max(y0, y1);
 		double cx = (minX + maxX) * 0.5;
 		double cy = (minY + maxY) * 0.5;
-		double rx = Math.max(0.5, (maxX - minX) * 0.5);
-		double ry = Math.max(0.5, (maxY - minY) * 0.5);
 
 		if (filled) {
+			double rx = (maxX - minX) * 0.5 + 0.35;
+			double ry = (maxY - minY) * 0.5 + 0.35;
 			int yStart = Math.max(0, minY);
 			int yEnd = Math.min(canvasH - 1, maxY);
 			int xStart = Math.max(0, minX);
@@ -684,7 +957,9 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 				}
 			}
 		} else {
-			int steps = Math.max(32, (int) (Math.PI * 2.0 * Math.max(rx, ry) * 2.0));
+			double rx = Math.max(0.5, (maxX - minX) * 0.5);
+			double ry = Math.max(0.5, (maxY - minY) * 0.5);
+			int steps = Math.max(32, (int) (Math.PI * 2.0 * Math.max(rx, ry) * 3.0));
 			for (int i = 0; i < steps; i++) {
 				double a = (i / (double) steps) * Math.PI * 2.0;
 				int px = (int) Math.round(cx + Math.cos(a) * rx);
@@ -695,34 +970,61 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	private void floodFill(int startX, int startY, int fillColor) {
-		if (startX < 0 || startX >= canvasW || startY < 0 || startY >= canvasH) return;
-		int target = pixels[startY * canvasW + startX];
-		if (target == fillColor) return;
+		floodFillSingle(startX, startY, fillColor);
+		if (symmetryMode == 1 || symmetryMode == 3) {
+			floodFillSingle(canvasW - 1 - startX, startY, fillColor);
+		}
+		if (symmetryMode == 2 || symmetryMode == 3) {
+			floodFillSingle(startX, canvasH - 1 - startY, fillColor);
+		}
+		if (symmetryMode == 3) {
+			floodFillSingle(canvasW - 1 - startX, canvasH - 1 - startY, fillColor);
+		}
+	}
 
+	private void floodFillSingle(int startX, int startY, int fillColor) {
+		if (startX < 0 || startX >= canvasW || startY < 0 || startY >= canvasH) return;
+		flattenLayers();
+		int[] layer = layers[activeLayer];
+		int startIdx = startY * canvasW + startX;
+		int targetComposite = pixels[startIdx];
+		if (layer[startIdx] == fillColor && targetComposite == fillColor) return;
+
+		boolean[] visited = new boolean[canvasW * canvasH];
 		int[] queue = new int[canvasW * canvasH];
 		int head = 0;
 		int tail = 0;
-		queue[tail++] = startY * canvasW + startX;
-		pixels[startY * canvasW + startX] = fillColor;
+		queue[tail++] = startIdx;
+		visited[startIdx] = true;
+		if (layer[startIdx] != fillColor && !trySpendPaintPixel()) return;
+		layer[startIdx] = fillColor;
 
 		while (head < tail) {
 			int idx = queue[head++];
 			int x = idx % canvasW;
 			int y = idx / canvasW;
-			if (x > 0 && pixels[idx - 1] == target) {
-				pixels[idx - 1] = fillColor;
+			if (x > 0 && !visited[idx - 1] && pixels[idx - 1] == targetComposite) {
+				if (layer[idx - 1] != fillColor && !trySpendPaintPixel()) break;
+				visited[idx - 1] = true;
+				layer[idx - 1] = fillColor;
 				queue[tail++] = idx - 1;
 			}
-			if (x + 1 < canvasW && pixels[idx + 1] == target) {
-				pixels[idx + 1] = fillColor;
+			if (x + 1 < canvasW && !visited[idx + 1] && pixels[idx + 1] == targetComposite) {
+				if (layer[idx + 1] != fillColor && !trySpendPaintPixel()) break;
+				visited[idx + 1] = true;
+				layer[idx + 1] = fillColor;
 				queue[tail++] = idx + 1;
 			}
-			if (y > 0 && pixels[idx - canvasW] == target) {
-				pixels[idx - canvasW] = fillColor;
+			if (y > 0 && !visited[idx - canvasW] && pixels[idx - canvasW] == targetComposite) {
+				if (layer[idx - canvasW] != fillColor && !trySpendPaintPixel()) break;
+				visited[idx - canvasW] = true;
+				layer[idx - canvasW] = fillColor;
 				queue[tail++] = idx - canvasW;
 			}
-			if (y + 1 < canvasH && pixels[idx + canvasW] == target) {
-				pixels[idx + canvasW] = fillColor;
+			if (y + 1 < canvasH && !visited[idx + canvasW] && pixels[idx + canvasW] == targetComposite) {
+				if (layer[idx + canvasW] != fillColor && !trySpendPaintPixel()) break;
+				visited[idx + canvasW] = true;
+				layer[idx + canvasW] = fillColor;
 				queue[tail++] = idx + canvasW;
 			}
 		}
@@ -730,11 +1032,31 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		draftModified = true;
 	}
 
-	private void setPixel(int x, int y, int color) {
+	private void setRawPixel(int x, int y, int color) {
 		if (x < 0 || x >= canvasW || y < 0 || y >= canvasH) return;
-		pixels[y * canvasW + x] = color;
+		int idx = y * canvasW + x;
+		if (layers[activeLayer][idx] == color) return;
+		if (activeTool != Tool.ERASER && !trySpendPaintPixel()) return;
+		layers[activeLayer][idx] = color;
 		canvasDirty = true;
 		draftModified = true;
+	}
+
+	private void setPixel(int x, int y, int color) {
+		setRawPixel(x, y, color);
+		if (symmetryMode == 1 || symmetryMode == 3) {
+			setRawPixel(canvasW - 1 - x, y, color);
+		}
+		if (symmetryMode == 2 || symmetryMode == 3) {
+			setRawPixel(x, canvasH - 1 - y, color);
+		}
+		if (symmetryMode == 3) {
+			setRawPixel(canvasW - 1 - x, canvasH - 1 - y, color);
+		}
+	}
+
+	private int eraserColor() {
+		return activeLayer == 0 ? LINEN_BG : 0;
 	}
 
 	private void sprayAt(int cx, int cy, int color) {
@@ -755,18 +1077,18 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		int start = -(size - 1) / 2;
 		int end = size / 2;
 		int delta = darken ? -14 : 14;
+		int[] layer = layers[activeLayer];
 		for (int dy = start; dy <= end; dy++) {
 			for (int dx = start; dx <= end; dx++) {
 				int x = cx + dx;
 				int y = cy + dy;
 				if (x < 0 || x >= canvasW || y < 0 || y >= canvasH) continue;
-				int c = pixels[y * canvasW + x];
+				int c = layer[y * canvasW + x];
+				if ((c >>> 24) == 0) continue;
 				int r = Mth.clamp(((c >> 16) & 0xFF) + delta, 0, 255);
 				int g = Mth.clamp(((c >> 8) & 0xFF) + delta, 0, 255);
 				int b = Mth.clamp((c & 0xFF) + delta, 0, 255);
-				pixels[y * canvasW + x] = 0xFF000000 | (r << 16) | (g << 8) | b;
-				canvasDirty = true;
-				draftModified = true;
+				setPixel(x, y, 0xFF000000 | (r << 16) | (g << 8) | b);
 			}
 		}
 	}
@@ -774,13 +1096,16 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private void flipHorizontal() {
 		if (!menu.hasInputCanvas()) return;
 		pushUndoSnapshot();
-		for (int y = 0; y < canvasH; y++) {
-			int row = y * canvasW;
-			for (int x = 0; x < canvasW / 2; x++) {
-				int opp = canvasW - 1 - x;
-				int tmp = pixels[row + x];
-				pixels[row + x] = pixels[row + opp];
-				pixels[row + opp] = tmp;
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			int[] layer = layers[l];
+			for (int y = 0; y < canvasH; y++) {
+				int row = y * canvasW;
+				for (int x = 0; x < canvasW / 2; x++) {
+					int opp = canvasW - 1 - x;
+					int tmp = layer[row + x];
+					layer[row + x] = layer[row + opp];
+					layer[row + opp] = tmp;
+				}
 			}
 		}
 		canvasDirty = true;
@@ -790,14 +1115,17 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private void flipVertical() {
 		if (!menu.hasInputCanvas()) return;
 		pushUndoSnapshot();
-		for (int y = 0; y < canvasH / 2; y++) {
-			int oppY = canvasH - 1 - y;
-			int r1 = y * canvasW;
-			int r2 = oppY * canvasW;
-			for (int x = 0; x < canvasW; x++) {
-				int tmp = pixels[r1 + x];
-				pixels[r1 + x] = pixels[r2 + x];
-				pixels[r2 + x] = tmp;
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			int[] layer = layers[l];
+			for (int y = 0; y < canvasH / 2; y++) {
+				int oppY = canvasH - 1 - y;
+				int r1 = y * canvasW;
+				int r2 = oppY * canvasW;
+				for (int x = 0; x < canvasW; x++) {
+					int tmp = layer[r1 + x];
+					layer[r1 + x] = layer[r2 + x];
+					layer[r2 + x] = tmp;
+				}
 			}
 		}
 		canvasDirty = true;
@@ -808,45 +1136,50 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		if (!menu.hasInputCanvas()) return;
 		pushUndoSnapshot();
 		if (canvasW == canvasH) {
-			int[] out = new int[canvasW * canvasH];
-			for (int y = 0; y < canvasH; y++) {
-				for (int x = 0; x < canvasW; x++) {
-					out[x * canvasW + (canvasH - 1 - y)] = pixels[y * canvasW + x];
+			for (int l = 0; l < LAYER_COUNT; l++) {
+				int[] out = new int[canvasW * canvasH];
+				for (int y = 0; y < canvasH; y++) {
+					for (int x = 0; x < canvasW; x++) {
+						out[x * canvasW + (canvasH - 1 - y)] = layers[l][y * canvasW + x];
+					}
 				}
+				layers[l] = out;
 			}
-			pixels = out;
 		} else {
-			// Check if swapped dimensions exist in PaintingSize; otherwise rotate centered
 			var swapped = PaintingSize.fromDimensions(selectedSize.height(), selectedSize.width());
 			if (swapped.isPresent()) {
 				int oldW = canvasW;
 				int oldH = canvasH;
-				int[] oldPixels = pixels;
 				PaintingSize next = swapped.get();
 				int newW = next.width() * PIXELS_PER_BLOCK;
 				int newH = next.height() * PIXELS_PER_BLOCK;
-				int[] out = new int[newW * newH];
-				for (int y = 0; y < oldH; y++) {
-					for (int x = 0; x < oldW; x++) {
-						out[x * newW + (oldH - 1 - y)] = oldPixels[y * oldW + x];
+				for (int l = 0; l < LAYER_COUNT; l++) {
+					int[] out = new int[newW * newH];
+					for (int y = 0; y < oldH; y++) {
+						for (int x = 0; x < oldW; x++) {
+							out[x * newW + (oldH - 1 - y)] = layers[l][y * oldW + x];
+						}
 					}
+					layers[l] = out;
 				}
 				this.selectedSize = next;
 				this.canvasW = newW;
 				this.canvasH = newH;
-				this.pixels = out;
+				this.pixels = new int[newW * newH];
 				releaseCanvasTexture();
 				ensureCanvasTexture();
 				if (canvasSizeButton != null) {
 					canvasSizeButton.setMessage(Component.literal(selectedSize.label()));
 				}
 			} else {
-				// 180° fallback if aspect pair isn't in enum
-				for (int i = 0; i < pixels.length / 2; i++) {
-					int j = pixels.length - 1 - i;
-					int tmp = pixels[i];
-					pixels[i] = pixels[j];
-					pixels[j] = tmp;
+				for (int l = 0; l < LAYER_COUNT; l++) {
+					int[] layer = layers[l];
+					for (int i = 0; i < layer.length / 2; i++) {
+						int j = layer.length - 1 - i;
+						int tmp = layer[i];
+						layer[i] = layer[j];
+						layer[j] = tmp;
+					}
 				}
 			}
 		}
@@ -857,24 +1190,30 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	private void smoothCanvas() {
 		if (!menu.hasInputCanvas()) return;
 		pushUndoSnapshot();
-		int[] out = pixels.clone();
+		int[] layer = layers[activeLayer];
+		int[] out = layer.clone();
 		for (int y = 1; y < canvasH - 1; y++) {
 			for (int x = 1; x < canvasW - 1; x++) {
-				int r = 0, g = 0, b = 0;
-				// Weighted 3x3 Gaussian-like soften (center weight 4, neighbors 1)
+				int center = layer[y * canvasW + x];
+				if ((center >>> 24) == 0) continue;
+				int r = 0, g = 0, b = 0, totalW = 0;
 				for (int dy = -1; dy <= 1; dy++) {
 					for (int dx = -1; dx <= 1; dx++) {
+						int c = layer[(y + dy) * canvasW + (x + dx)];
+						if ((c >>> 24) == 0) continue;
 						int w = (dx == 0 && dy == 0) ? 4 : 1;
-						int c = pixels[(y + dy) * canvasW + (x + dx)];
 						r += ((c >> 16) & 0xFF) * w;
 						g += ((c >> 8) & 0xFF) * w;
 						b += (c & 0xFF) * w;
+						totalW += w;
 					}
 				}
-				out[y * canvasW + x] = 0xFF000000 | ((r / 12) << 16) | ((g / 12) << 8) | (b / 12);
+				if (totalW > 0) {
+					out[y * canvasW + x] = 0xFF000000 | ((r / totalW) << 16) | ((g / totalW) << 8) | (b / totalW);
+				}
 			}
 		}
-		pixels = out;
+		layers[activeLayer] = out;
 		canvasDirty = true;
 		draftModified = true;
 	}
@@ -892,6 +1231,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 
 	private void uploadCanvasIfDirty() {
 		if (!canvasDirty || canvasTexture == null) return;
+		flattenLayers();
 		NativeImage img = canvasTexture.getPixels();
 		if (img == null) return;
 		for (int y = 0; y < canvasH; y++) {
@@ -980,9 +1320,43 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	@Override
+	protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop, int mouseButton) {
+		// Treat the side-attached Paint Bucket widget as inside the GUI so clicking SLOT_PAINT never drops items
+		if (mouseX >= guiLeft + BUCKET_OFFSET_X && mouseX < guiLeft + BUCKET_OFFSET_X + BUCKET_W
+				&& mouseY >= guiTop + BUCKET_OFFSET_Y && mouseY < guiTop + BUCKET_OFFSET_Y + BUCKET_H) {
+			return false;
+		}
+		return super.hasClickedOutside(mouseX, mouseY, guiLeft, guiTop, mouseButton);
+	}
+
+	@Override
 	public void onClose() {
-		if (draftModified && menu.hasInputCanvas()) {
-			sendDraftUpdate();
+		rememberedHue = this.hue;
+		rememberedSat = this.sat;
+		rememberedVal = this.val;
+		rememberedColor = this.activeColor;
+		rememberedPaletteIndex = this.activePaletteIndex;
+		rememberedTool = this.activeTool;
+		rememberedBrushSizeIndex = this.brushSizeIndex;
+		flushPaintDelta();
+		if (menu.hasInputCanvas()) {
+			if (draftModified) {
+				sendDraftUpdate();
+			}
+			flattenLayers();
+			java.util.List<int[][]> savedUndo = new java.util.ArrayList<>(undoStack.size());
+			for (int[][] snap : undoStack) savedUndo.add(deepCopyLayers(snap));
+			java.util.List<int[][]> savedRedo = new java.util.ArrayList<>(redoStack.size());
+			for (int[][] snap : redoStack) savedRedo.add(deepCopyLayers(snap));
+			SESSION_CACHE.put(menu.getEaselPos(), new SavedSession(
+					selectedSize, canvasW, canvasH,
+					deepCopyLayers(layers), Arrays.copyOf(layerVisible, LAYER_COUNT), activeLayer,
+					savedUndo, savedRedo,
+					new java.util.ArrayList<>(undoPaintCosts), new java.util.ArrayList<>(redoPaintCosts),
+					symmetryMode, Arrays.hashCode(pixels)
+			));
+		} else {
+			SESSION_CACHE.remove(menu.getEaselPos());
 		}
 		releaseAllTextures();
 		super.onClose();
@@ -1028,17 +1402,22 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			return true;
 		}
 
+		// Layer pills click (left = select active layer, right = toggle visibility)
+		if ((button == 0 || button == 1) && handleLayerPillClick(mouseX, mouseY, button)) {
+			return true;
+		}
+
 		// Right panel color picker & swatches (when not in access panel)
-		if (!showAccessPanel && button == 0) {
-			if (handleSvClick(mouseX, mouseY)) {
+		if (!showAccessPanel && (button == 0 || button == 1)) {
+			if (button == 0 && handleSvClick(mouseX, mouseY)) {
 				draggingSv = true;
 				return true;
 			}
-			if (handleHueClick(mouseX, mouseY)) {
+			if (button == 0 && handleHueClick(mouseX, mouseY)) {
 				draggingHue = true;
 				return true;
 			}
-			if (handleSwatchClick(mouseX, mouseY)) {
+			if (handleSwatchClick(mouseX, mouseY, button)) {
 				return true;
 			}
 		}
@@ -1063,6 +1442,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 					if (activeTool == Tool.FILL) {
 						pushUndoSnapshot();
 						floodFill(p[0], p[1], activeColor);
+						finalizeStrokePaintCost();
 						return true;
 					}
 					pushUndoSnapshot();
@@ -1076,7 +1456,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 					if (activeTool == Tool.BRUSH) {
 						stampBrush(p[0], p[1], activeColor);
 					} else if (activeTool == Tool.ERASER) {
-						stampBrush(p[0], p[1], LINEN_BG);
+						stampBrush(p[0], p[1], eraserColor());
 					} else if (activeTool == Tool.SPRAY) {
 						sprayAt(p[0], p[1], activeColor);
 					} else if (activeTool == Tool.SHADE) {
@@ -1112,7 +1492,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			if (activeTool == Tool.BRUSH) {
 				drawLinePixels(lastPx, lastPy, px, py, activeColor);
 			} else if (activeTool == Tool.ERASER) {
-				drawLinePixels(lastPx, lastPy, px, py, LINEN_BG);
+				drawLinePixels(lastPx, lastPy, px, py, eraserColor());
 			} else if (activeTool == Tool.SPRAY) {
 				sprayAt(px, py, activeColor);
 			} else if (activeTool == Tool.SHADE) {
@@ -1142,6 +1522,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			} else if (activeTool == Tool.CIRCLE) {
 				drawOvalPixels(shapeStartX, shapeStartY, shapeCurrX, shapeCurrY, activeColor, shapeFilled);
 			}
+			finalizeStrokePaintCost();
 			return true;
 		}
 		return super.mouseReleased(mouseX, mouseY, button);
@@ -1164,10 +1545,13 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if ((titleBox != null && titleBox.isFocused()) || (trustedNameBox != null && trustedNameBox.isFocused())) {
+		if ((titleBox != null && titleBox.isFocused())
+				|| (trustedNameBox != null && trustedNameBox.isFocused())
+				|| (hexBox != null && hexBox.isFocused())) {
 			if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 				if (titleBox != null) titleBox.setFocused(false);
 				if (trustedNameBox != null) trustedNameBox.setFocused(false);
+				if (hexBox != null) hexBox.setFocused(false);
 				return true;
 			}
 			if (keyCode == GLFW.GLFW_KEY_ENTER && trustedNameBox != null && trustedNameBox.isFocused()) {
@@ -1178,6 +1562,9 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 				return true;
 			}
 			if (trustedNameBox != null && trustedNameBox.isFocused() && trustedNameBox.keyPressed(keyCode, scanCode, modifiers)) {
+				return true;
+			}
+			if (hexBox != null && hexBox.isFocused() && hexBox.keyPressed(keyCode, scanCode, modifiers)) {
 				return true;
 			}
 			// Prevent inventory key ('E') from closing screen while typing
@@ -1237,6 +1624,23 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		return false;
 	}
 
+	private boolean handleLayerPillClick(double mx, double my, int button) {
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			int bx = leftPos + 242 + l * 21;
+			int by = topPos + 152;
+			if (mx >= bx && mx < bx + 20 && my >= by && my < by + 16) {
+				if (button == 1) {
+					layerVisible[l] = !layerVisible[l];
+					canvasDirty = true;
+				} else {
+					activeLayer = l;
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private boolean handleSvClick(double mx, double my) {
 		int sx = leftPos + SV_X;
 		int sy = topPos + SV_Y;
@@ -1246,6 +1650,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		sat = Mth.clamp((float) ((mx - sx) / (SV_W - 1)), 0.0f, 1.0f);
 		val = Mth.clamp(1.0f - (float) ((my - sy) / (SV_H - 1)), 0.0f, 1.0f);
 		activeColor = hsvToRgb(hue, sat, val);
+		syncHexBox();
 		return true;
 	}
 
@@ -1258,17 +1663,23 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		hue = Mth.clamp((float) ((my - hy) / (HUE_H - 1)), 0.0f, 1.0f);
 		refreshSvTexture();
 		activeColor = hsvToRgb(hue, sat, val);
+		syncHexBox();
 		return true;
 	}
 
-	private boolean handleSwatchClick(double mx, double my) {
-		for (int i = 0; i < ARTIST_PALETTE.length; i++) {
+	private boolean handleSwatchClick(double mx, double my, int button) {
+		int[] palette = customPalettes[activePaletteIndex];
+		for (int i = 0; i < palette.length; i++) {
 			int col = i % 8;
 			int row = i / 8;
 			int x = leftPos + SWATCH_X + col * SWATCH_STEP;
 			int y = topPos + SWATCH_Y + row * (SWATCH_SIZE + 2);
 			if (mx >= x && mx < x + SWATCH_SIZE && my >= y && my < y + SWATCH_SIZE) {
-				setActiveColorFromRgb(ARTIST_PALETTE[i]);
+				if (button == 1) {
+					ua.smokedev1.endlesspaintings.client.config.ClientPaletteStorage.setSwatch(activePaletteIndex, i, activeColor);
+				} else {
+					setActiveColorFromRgb(palette[i]);
+				}
 				return true;
 			}
 		}
@@ -1276,6 +1687,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	private void pickColorFromCanvas(int px, int py) {
+		flattenLayers();
 		setActiveColorFromRgb(pixels[py * canvasW + px]);
 		if (activeTool == Tool.EYEDROPPER) {
 			activeTool = Tool.BRUSH;
@@ -1289,6 +1701,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		this.sat = hsv[1];
 		this.val = hsv[2];
 		refreshSvTexture();
+		syncHexBox();
 	}
 
 	// --- Rendering ---
@@ -1306,14 +1719,43 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		int x = this.leftPos;
 		int y = this.topPos;
 
-		// 1. Real handcrafted pixel-art PNG studio GUI texture (resource-pack friendly!)
+		// 1. Hanging Paint Bucket side-widget on the left of the Easel + Main Studio GUI texture
+		int bwx = x + BUCKET_OFFSET_X;
+		int bwy = y + BUCKET_OFFSET_Y;
+		g.blit(BUCKET_WIDGET_TEX, bwx, bwy, 0, 0, BUCKET_W, BUCKET_H, BUCKET_W, BUCKET_H);
+		// Live paint level bar inside the bucket widget's brass sight-gauge (x=11..30, y=50..54 relative to widget)
+		boolean infPaint = isInfinitePaint();
+		float bucketFrac = infPaint ? 1.0F : Mth.clamp((float) getAvailablePaint() / (float) menu.getMaxPaint(), 0.0F, 1.0F);
+		boolean alert = !infPaint && (outOfPaintTicks > 0 && (outOfPaintTicks / 5) % 2 == 0);
+		if (alert) {
+			g.renderOutline(bwx + 10, bwy + 49, 21, 6, 0xFFE65C4C);
+		}
+		int bFillW = Math.round(19.0F * bucketFrac);
+		if (bFillW > 0) {
+			int bTop = infPaint ? 0xFFF2D47E : (bucketFrac < 0.15F ? 0xFFE0644A : 0xFF6CC47C);
+			int bBot = infPaint ? 0xFFC49434 : (bucketFrac < 0.15F ? 0xFFA63A28 : 0xFF3E8C52);
+			g.fillGradient(bwx + 11, bwy + 50, bwx + 11 + bFillW, bwy + 54, bTop, bBot);
+		}
+
 		g.blit(STUDIO_GUI_TEX, x, y, 0, 0, GUI_W, GUI_H, GUI_W, GUI_H);
 
+		// 1b. Ghost Paint Bucket icon inside empty side Paint Slot (-28, 46)
+		var paintSlot = this.menu.getSlot(EaselMenu.SLOT_PAINT);
+		if (!paintSlot.hasItem()) {
+			int px = x + paintSlot.x;
+			int py = y + paintSlot.y;
+			g.renderFakeItem(GHOST_PAINT_BUCKET, px, py);
+			g.pose().pushPose();
+			g.pose().translate(0.0F, 0.0F, 200.0F);
+			g.fill(px, py, px + 16, py + 16, 0x99B09E86);
+			g.pose().popPose();
+		}
+
 		// 2. Bottom-left active color badge, canvas info & 2x2 image-editing buttons
-		drawColorPreviewWell(g, x + 12, y + 154);
+		drawColorPreviewWell(g, x + 12, y + 155);
 		String dimLabel = canvasW + "×" + canvasH;
-		g.drawString(this.font, dimLabel, x + 41, y + 156, 0xFF4A311C, false);
-		g.drawString(this.font, Math.round(zoom * 100) + "%", x + 41, y + 168, 0xFF7A5D40, false);
+		AtelierWidgets.drawFittedText(g, this.font, Component.literal(dimLabel), x + 50, y + 160, 34, 0xFF3E2716, false);
+		AtelierWidgets.drawFittedText(g, this.font, Component.literal(Math.round(zoom * 100) + "%"), x + 50, y + 171, 34, 0xFF7A5D40, false);
 		renderTransformButtons(g, x, y, mouseX, mouseY);
 
 		// 3. Left Tool Rail (2x5 handcrafted icon buttons)
@@ -1328,16 +1770,64 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		} else {
 			renderColorAndCreateBg(g, x, y);
 		}
+
+		// 6. Bottom-right Pro Studio panel: recessed tray + 3 Layer pills + HEX input well
+		AtelierWidgets.drawTrayPanel(g, x + 239, y + 148, 67, 78);
+		renderLayerPills(g, x, y, mouseX, mouseY);
+		AtelierWidgets.drawInputWell(g, x + 242, y + 189, 62, 15, hexBox != null && hexBox.isFocused());
+	}
+
+	private void renderPaintGauge(GuiGraphics g, int gx, int gy, int gw, int gh) {
+		boolean infinite = isInfinitePaint();
+		int paint = getAvailablePaint();
+		int max = menu.getMaxPaint();
+		float frac = infinite ? 1.0F : Mth.clamp((float) paint / (float) max, 0.0F, 1.0F);
+		boolean alert = !infinite && (outOfPaintTicks > 0 && (outOfPaintTicks / 5) % 2 == 0);
+
+		int border = alert ? 0xFFE65C4C : 0xFFC49A48;
+		g.fill(gx, gy, gx + gw, gy + gh, border);
+		g.fill(gx + 1, gy + 1, gx + gw - 1, gy + gh - 1, 0xFF2B1C12);
+
+		int innerW = gw - 2;
+		int fillW = Math.round(innerW * frac);
+		if (fillW > 0) {
+			int topC = infinite ? 0xFFF2D47E : (frac < 0.15F ? 0xFFE0644A : 0xFF6CC47C);
+			int botC = infinite ? 0xFFC49434 : (frac < 0.15F ? 0xFFA63A28 : 0xFF3E8C52);
+			g.fillGradient(gx + 1, gy + 1, gx + 1 + fillW, gy + gh - 1, topC, botC);
+		}
+
+		String label = infinite ? "∞" : (paint + " px");
+		AtelierWidgets.drawFittedText(g, this.font, Component.literal(label),
+				gx + gw / 2, gy + gh / 2, gw - 6, alert ? 0xFFFFD8D0 : 0xFFFFF8EC, true);
+	}
+
+	private void renderLayerPills(GuiGraphics g, int lx, int ty, int mouseX, int mouseY) {
+		for (int l = 0; l < LAYER_COUNT; l++) {
+			int bx = lx + 242 + l * 21;
+			int by = ty + 152;
+			boolean active = (l == activeLayer);
+			boolean visible = layerVisible[l];
+			boolean hovered = mouseX >= bx && mouseX < bx + 20 && mouseY >= by && mouseY < by + 16;
+
+			AtelierWidgets.Style st = !visible
+					? AtelierWidgets.Style.HIDDEN_LAYER
+					: (active ? AtelierWidgets.Style.GOLD_ACTIVE : (hovered ? AtelierWidgets.Style.PARCHMENT_HOVER : AtelierWidgets.Style.PARCHMENT));
+			AtelierWidgets.drawButton(g, bx, by, 20, 16, st);
+
+			Component lbl = AtelierWidgets.styled("L" + (l + 1));
+			int tw = this.font.width(lbl);
+			g.drawString(this.font, lbl, bx + (20 - tw) / 2, by + 4, st.textColor, st.textShadow);
+		}
 	}
 
 	@Override
 	protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
-		g.drawString(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFF5EFE6, false);
+		g.drawString(this.font, AtelierWidgets.styled(this.title), this.titleLabelX, this.titleLabelY, 0xFFFFF6E6, true);
 		// Subtle golden privacy badge in header bar
 		EaselBlockEntity be = getEaselBlockEntity();
 		if (be != null) {
-			Component modeComp = Component.translatable(be.getAccessMode().translationKey());
-			g.drawString(this.font, modeComp, 88, 6, 0xFFEED07A, false);
+			Component modeComp = AtelierWidgets.styled(Component.translatable(be.getAccessMode().translationKey()));
+			g.drawString(this.font, modeComp, 88, 6, 0xFFF2D488, true);
 		}
 	}
 
@@ -1351,14 +1841,14 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			boolean active = (i < tools.length) ? (activeTool == tools[i]) : shapeFilled;
 			boolean hovered = mouseX >= bx && mouseX < bx + 24 && mouseY >= by && mouseY < by + 15;
 
-			int border = active ? 0xFFEED07A : (hovered ? 0xFFB88B59 : 0xFF4A331E);
-			int bg = active ? 0xFF7D5632 : (hovered ? 0xFF6E4B2B : 0xFF563920);
-			g.fill(bx, by, bx + 24, by + 15, border);
-			g.fill(bx + 1, by + 1, bx + 23, by + 14, bg);
+			AtelierWidgets.Style st = active
+					? AtelierWidgets.Style.GOLD_ACTIVE
+					: (hovered ? AtelierWidgets.Style.PARCHMENT_HOVER : AtelierWidgets.Style.PARCHMENT);
+			AtelierWidgets.drawButton(g, bx, by, 24, 15, st);
 
 			if (i == 9 && !shapeFilled) {
-				// Hollow gold outline icon when shape fill is OFF
-				g.renderOutline(bx + 7, by + 3, 10, 9, 0xFFE3A72F);
+				// Hollow dark-walnut/gold outline icon when shape fill is OFF
+				g.renderOutline(bx + 7, by + 3, 10, 9, 0xFF7D5422);
 			} else {
 				g.blit(PAINT_ICONS, bx + 6, by + 2, i * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
 			}
@@ -1374,10 +1864,10 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			int by = ty + 184 + row * 18;
 			boolean hovered = enabled && mouseX >= bx && mouseX < bx + 24 && mouseY >= by && mouseY < by + 16;
 
-			int border = !enabled ? 0xFF473322 : (hovered ? 0xFFEED07A : 0xFF4A331E);
-			int bg = !enabled ? 0xFF543F2E : (hovered ? 0xFF7D5632 : 0xFF664527);
-			g.fill(bx, by, bx + 24, by + 16, border);
-			g.fill(bx + 1, by + 1, bx + 23, by + 15, bg);
+			AtelierWidgets.Style st = !enabled
+					? AtelierWidgets.Style.DISABLED
+					: (hovered ? AtelierWidgets.Style.PARCHMENT_HOVER : AtelierWidgets.Style.PARCHMENT);
+			AtelierWidgets.drawButton(g, bx, by, 24, 16, st);
 			g.blit(PAINT_ICONS, bx + 6, by + 2, (10 + i) * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
 		}
 	}
@@ -1414,6 +1904,19 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			}
 		}
 
+		// Symmetry guide axis lines when enabled
+		if (symmetryMode != 0) {
+			int symColor = 0x88EED07A;
+			if (symmetryMode == 1 || symmetryMode == 3) {
+				int midX = Math.round(r[0] + r[2] * 0.5f);
+				g.fill(midX, Math.max(vy, dy), midX + 1, Math.min(vy + VIEW_SIZE, dy + dh), symColor);
+			}
+			if (symmetryMode == 2 || symmetryMode == 3) {
+				int midY = Math.round(r[1] + r[3] * 0.5f);
+				g.fill(Math.max(vx, dx), midY, Math.min(vx + VIEW_SIZE, dx + dw), midY + 1, symColor);
+			}
+		}
+
 		// Live shape preview while dragging
 		if (paintingStroke && (activeTool == Tool.LINE || activeTool == Tool.RECT || activeTool == Tool.CIRCLE)) {
 			renderShapePreview(g, r);
@@ -1436,7 +1939,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		// Locked parchment overlay when no Blank Canvas is in the input slot
 		if (!menu.hasInputCanvas()) {
 			g.fill(vx, vy, vx + VIEW_SIZE, vy + VIEW_SIZE, 0xCCDECDB2);
-			Component prompt = Component.translatable("gui.endless_paintings.place_canvas");
+			Component prompt = AtelierWidgets.styled(Component.translatable("gui.endless_paintings.place_canvas"));
 			List<net.minecraft.util.FormattedCharSequence> lines = this.font.split(prompt, VIEW_SIZE - 12);
 			int totalH = lines.size() * 10;
 			int startY = vy + (VIEW_SIZE - totalH) / 2;
@@ -1454,16 +1957,55 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		int y0 = Math.round(r[1] + shapeStartY * r[4]);
 		int x1 = Math.round(r[0] + shapeCurrX * r[4]);
 		int y1 = Math.round(r[1] + shapeCurrY * r[4]);
+		int pxSize = Math.max(1, Math.round(r[4]));
 		int previewColor = (activeColor & 0x00FFFFFF) | 0xAA000000;
-		if (activeTool == Tool.RECT || activeTool == Tool.CIRCLE) {
+		if (activeTool == Tool.RECT) {
 			int minX = Math.min(x0, x1);
-			int maxX = Math.max(x0, x1) + Math.max(1, Math.round(r[4]));
+			int maxX = Math.max(x0, x1) + pxSize;
 			int minY = Math.min(y0, y1);
-			int maxY = Math.max(y0, y1) + Math.max(1, Math.round(r[4]));
+			int maxY = Math.max(y0, y1) + pxSize;
 			if (shapeFilled) {
 				g.fill(minX, minY, maxX, maxY, previewColor);
 			} else {
 				g.renderOutline(minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY), 0xFFFFFFFF);
+			}
+		} else if (activeTool == Tool.CIRCLE) {
+			int minPx = Math.min(shapeStartX, shapeCurrX);
+			int maxPx = Math.max(shapeStartX, shapeCurrX);
+			int minPy = Math.min(shapeStartY, shapeCurrY);
+			int maxPy = Math.max(shapeStartY, shapeCurrY);
+			double cx = (minPx + maxPx) * 0.5;
+			double cy = (minPy + maxPy) * 0.5;
+			if (shapeFilled) {
+				double rx = (maxPx - minPx) * 0.5 + 0.35;
+				double ry = (maxPy - minPy) * 0.5 + 0.35;
+				for (int py = minPy; py <= maxPy; py++) {
+					double ny = (py - cy) / ry;
+					double rem = 1.0 - ny * ny;
+					if (rem < 0.0) continue;
+					double dx = rx * Math.sqrt(rem);
+					int lx = (int) Math.ceil(cx - dx);
+					int rxEnd = (int) Math.floor(cx + dx);
+					if (lx <= rxEnd) {
+						int sx0 = Math.round(r[0] + lx * r[4]);
+						int sx1 = Math.round(r[0] + (rxEnd + 1) * r[4]);
+						int sy0 = Math.round(r[1] + py * r[4]);
+						int sy1 = Math.max(sy0 + 1, Math.round(r[1] + (py + 1) * r[4]));
+						g.fill(sx0, sy0, Math.max(sx0 + 1, sx1), sy1, previewColor);
+					}
+				}
+			} else {
+				double rx = Math.max(0.5, (maxPx - minPx) * 0.5);
+				double ry = Math.max(0.5, (maxPy - minPy) * 0.5);
+				int steps = Math.max(32, (int) (Math.PI * 2.0 * Math.max(rx, ry) * 2.0));
+				for (int i = 0; i < steps; i++) {
+					double a = (i / (double) steps) * Math.PI * 2.0;
+					int px = (int) Math.round(cx + Math.cos(a) * rx);
+					int py = (int) Math.round(cy + Math.sin(a) * ry);
+					int sx = Math.round(r[0] + px * r[4]);
+					int sy = Math.round(r[1] + py * r[4]);
+					g.fill(sx, sy, sx + pxSize, sy + pxSize, 0xCCFFFFFF);
+				}
 			}
 		} else if (activeTool == Tool.LINE) {
 			int steps = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
@@ -1499,13 +2041,14 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		g.fill(hx - 1, hyMarker - 1, hx + HUE_W + 1, hyMarker + 2, 0xFFFFFFFF);
 		g.fill(hx, hyMarker, hx + HUE_W, hyMarker + 1, 0xFF221A15);
 
-		// 16 Artist Paint Pan Swatches (with subtle watercolor sheen highlight)
-		for (int i = 0; i < ARTIST_PALETTE.length; i++) {
+		// 16 Custom Palette Swatches (Left-click = pick, Right-click = save active color!)
+		int[] palette = customPalettes[activePaletteIndex];
+		for (int i = 0; i < palette.length; i++) {
 			int col = i % 8;
 			int row = i / 8;
 			int px = lx + SWATCH_X + col * SWATCH_STEP;
 			int py = ty + SWATCH_Y + row * (SWATCH_SIZE + 2);
-			int c = ARTIST_PALETTE[i];
+			int c = palette[i];
 			int border = (c == activeColor) ? 0xFFEED07A : 0xFF4A331E;
 			g.fill(px - 1, py - 1, px + SWATCH_SIZE + 1, py + SWATCH_SIZE + 1, border);
 			g.fill(px, py, px + SWATCH_SIZE, py + SWATCH_SIZE, c);
@@ -1513,10 +2056,10 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		}
 
 		// Recessed walnut well for Title EditBox
-		drawInputWell(g, lx + 216, ty + 97, 86, 16);
+		AtelierWidgets.drawInputWell(g, lx + 216, ty + 97, 86, 16, titleBox != null && titleBox.isFocused());
 		if (titleBox != null && titleBox.getValue().isEmpty() && !titleBox.isFocused()) {
 			g.enableScissor(lx + 218, ty + 98, lx + 300, ty + 112);
-			g.drawString(this.font, Component.translatable("gui.endless_paintings.title_label"), lx + 219, ty + 101, 0xFF9C846B, false);
+			g.drawString(this.font, AtelierWidgets.styled(Component.translatable("gui.endless_paintings.title_label")), lx + 219, ty + 101, 0xFFB09A82, false);
 			g.disableScissor();
 		}
 	}
@@ -1552,6 +2095,27 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	private void renderStudioTooltips(GuiGraphics g, int mouseX, int mouseY) {
+		// Side Paint Bucket widget sight-gauge tooltip
+		int bwx = leftPos + BUCKET_OFFSET_X;
+		int bwy = topPos + BUCKET_OFFSET_Y;
+		if (mouseX >= bwx + 8 && mouseX < bwx + 33 && mouseY >= bwy + 48 && mouseY < bwy + 57) {
+			if (isInfinitePaint()) {
+				g.renderTooltip(this.font, Component.translatable("gui.endless_paintings.paint_gauge_infinite"), mouseX, mouseY);
+			} else {
+				g.renderTooltip(this.font, List.of(
+						Component.translatable("gui.endless_paintings.paint_gauge", getAvailablePaint(), menu.getMaxPaint()),
+						Component.translatable("gui.endless_paintings.paint_gauge_hint").withStyle(net.minecraft.ChatFormatting.GRAY)
+				), java.util.Optional.empty(), mouseX, mouseY);
+			}
+			return;
+		}
+		// Empty Paint Slot hover tooltip
+		if (this.menu.getCarried().isEmpty() && this.hoveredSlot != null
+				&& this.hoveredSlot.index == EaselMenu.SLOT_PAINT && !this.hoveredSlot.hasItem()) {
+			g.renderTooltip(this.font, Component.translatable("gui.endless_paintings.easel.slot_paint"), mouseX, mouseY);
+			return;
+		}
+
 		Tool[] tools = Tool.values();
 		for (int i = 0; i < 10; i++) {
 			int col = i % 2;
@@ -1613,9 +2177,9 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	}
 
 	private void drawColorPreviewWell(GuiGraphics g, int x, int y) {
-		g.fill(x, y, x + 26, y + 24, 0xFF4A331E);
-		g.fill(x + 1, y + 1, x + 25, y + 23, 0xFFEED07A);
-		g.fill(x + 2, y + 2, x + 24, y + 22, activeColor);
+		g.fill(x, y, x + 20, y + 20, 0xFF5C4026);
+		g.fill(x + 1, y + 1, x + 19, y + 19, 0xFFE8C872);
+		g.fill(x + 2, y + 2, x + 18, y + 18, activeColor);
 	}
 
 	// --- Color Math ---
@@ -1677,14 +2241,22 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 	 */
 	private final class OakButton extends Button {
 		private final int iconIndex;
+		private final boolean headerStyle;
+		private final boolean primaryStyle;
 
 		OakButton(int x, int y, int width, int height, Component message, OnPress onPress) {
-			this(x, y, width, height, message, onPress, -1);
+			this(x, y, width, height, message, onPress, -1, false, false);
 		}
 
 		OakButton(int x, int y, int width, int height, Component message, OnPress onPress, int iconIndex) {
+			this(x, y, width, height, message, onPress, iconIndex, false, false);
+		}
+
+		OakButton(int x, int y, int width, int height, Component message, OnPress onPress, int iconIndex, boolean headerStyle, boolean primaryStyle) {
 			super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
 			this.iconIndex = iconIndex;
+			this.headerStyle = headerStyle;
+			this.primaryStyle = primaryStyle;
 		}
 
 		@Override
@@ -1695,30 +2267,18 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 			int h = getHeight();
 			boolean hovered = isHoveredOrFocused();
 
-			int border;
-			int topHi;
-			int fill;
-			int textColor;
+			AtelierWidgets.Style st;
 			if (!this.active) {
-				border = 0xFF473322;
-				topHi = 0xFF5D4633;
-				fill = 0xFF543F2E;
-				textColor = 0xFF9C8670;
-			} else if (hovered) {
-				border = 0xFFEED07A;
-				topHi = 0xFF9A6F44;
-				fill = 0xFF7D5632;
-				textColor = 0xFFFFFDF7;
+				st = AtelierWidgets.Style.DISABLED;
+			} else if (headerStyle) {
+				st = hovered ? AtelierWidgets.Style.HEADER_HOVER : AtelierWidgets.Style.HEADER;
+			} else if (primaryStyle) {
+				st = hovered ? AtelierWidgets.Style.PRIMARY_HOVER : AtelierWidgets.Style.PRIMARY;
 			} else {
-				border = 0xFF4A331E;
-				topHi = 0xFF835B36;
-				fill = 0xFF664527;
-				textColor = 0xFFF5EFE6;
+				st = hovered ? AtelierWidgets.Style.PARCHMENT_HOVER : AtelierWidgets.Style.PARCHMENT;
 			}
 
-			g.fill(x, y, x + w, y + h, border);
-			g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
-			g.fill(x + 1, y + 1, x + w - 1, y + 2, topHi);
+			AtelierWidgets.drawButton(g, x, y, w, h, st);
 
 			g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
 			String labelStr = getMessage().getString();
@@ -1729,16 +2289,15 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 				g.blit(PAINT_ICONS, ix, iy, iconIndex * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
 			} else if (iconIndex >= 0) {
 				int tw = font.width(getMessage());
-				int totalW = 12 + 2 + tw;
+				int maxTextW = w - 18;
+				int drawW = Math.min(tw, maxTextW);
+				int totalW = 12 + 2 + drawW;
 				int startX = x + Math.max(2, (w - totalW) / 2);
 				int iy = y + (h - 12) / 2;
 				g.blit(PAINT_ICONS, startX, iy, iconIndex * 12, 0, 12, 12, ICON_ATLAS_W, ICON_ATLAS_H);
-				g.drawString(font, getMessage(), startX + 14, y + (h - 8) / 2, textColor, false);
+				AtelierWidgets.drawFittedText(g, font, getMessage(), startX + 14 + drawW / 2, y + h / 2, maxTextW, st.textColor, st.textShadow);
 			} else {
-				int tw = font.width(getMessage());
-				int tx = x + Math.max(2, (w - tw) / 2);
-				int ty = y + (h - 8) / 2;
-				g.drawString(font, getMessage(), tx, ty, textColor, false);
+				AtelierWidgets.drawFittedText(g, font, getMessage(), x + w / 2, y + h / 2, w - 6, st.textColor, st.textShadow);
 			}
 			g.disableScissor();
 		}

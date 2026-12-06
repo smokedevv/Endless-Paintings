@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
+import ua.smokedev1.endlesspaintings.data.FrameStyle;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -14,15 +15,30 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 public record ServerConfig(
 		long diskQuotaBytes,
 		CreatePermission createPermission,
-		int adminPermissionLevel
+		int adminPermissionLevel,
+		List<String> allowedFrameStyles
 ) {
 	private static final Logger LOGGER = LoggerFactory.getLogger(EndlessPaintingsMod.MOD_ID + "/config");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+
+	public ServerConfig {
+		allowedFrameStyles = sanitizeAllowedFrameStyles(allowedFrameStyles);
+	}
+
+	public ServerConfig(long diskQuotaBytes, CreatePermission createPermission, int adminPermissionLevel) {
+		this(diskQuotaBytes, createPermission, adminPermissionLevel, FrameStyle.allIds());
+	}
 
 	public enum CreatePermission {
 		ALL,
@@ -34,8 +50,25 @@ public record ServerConfig(
 		return new ServerConfig(
 				536_870_912L, // 512 MiB
 				CreatePermission.ALL,
-				2
+				2,
+				FrameStyle.allIds()
 		);
+	}
+
+	public boolean isFrameStyleAllowed(FrameStyle style) {
+		return style != null && allowedFrameStyles.contains(style.getSerializedName());
+	}
+
+	/**
+	 * Validates a client-requested frameStyle ID against both the registry and this server's allowedFrameStyles.
+	 * Returns empty if the ID does not exist or is forbidden by server config.
+	 */
+	public Optional<FrameStyle> validateRequestedFrameStyle(String rawId) {
+		Optional<FrameStyle> parsed = FrameStyle.tryByName(rawId);
+		if (parsed.isEmpty()) {
+			return Optional.empty();
+		}
+		return isFrameStyleAllowed(parsed.get()) ? parsed : Optional.empty();
 	}
 
 	public static ServerConfig loadOrCreate(Path path) {
@@ -99,7 +132,30 @@ public record ServerConfig(
 		long diskQuotaBytes = clampLong("diskQuotaBytes", raw.diskQuotaBytes, def.diskQuotaBytes, 10_485_760L, 10_737_418_240L);
 		CreatePermission createPermission = parsePermission(raw.createPermission, def.createPermission);
 		int adminPermissionLevel = clampInt("adminPermissionLevel", raw.adminPermissionLevel, def.adminPermissionLevel, 1, 4);
-		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel);
+		List<String> allowedFrames = raw.allowedFrameStyles != null
+				? sanitizeAllowedFrameStyles(raw.allowedFrameStyles)
+				: def.allowedFrameStyles;
+		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrames);
+	}
+
+	private static List<String> sanitizeAllowedFrameStyles(List<String> raw) {
+		if (raw == null) {
+			return FrameStyle.allIds();
+		}
+		Set<String> valid = new LinkedHashSet<>();
+		for (String entry : raw) {
+			Optional<FrameStyle> parsed = FrameStyle.tryByName(entry);
+			if (parsed.isPresent()) {
+				valid.add(parsed.get().getSerializedName());
+			} else if (entry != null) {
+				LOGGER.warn("Server config 'allowedFrameStyles' contains unknown style '{}', ignoring", entry);
+			}
+		}
+		if (valid.isEmpty()) {
+			LOGGER.warn("Server config 'allowedFrameStyles' had no valid styles, falling back to default '{}'", FrameStyle.DEFAULT.getSerializedName());
+			valid.add(FrameStyle.DEFAULT.getSerializedName());
+		}
+		return Collections.unmodifiableList(new ArrayList<>(valid));
 	}
 
 	private static CreatePermission parsePermission(String value, CreatePermission def) {
@@ -136,13 +192,15 @@ public record ServerConfig(
 		Long diskQuotaBytes;
 		String createPermission;
 		Integer adminPermissionLevel;
+		List<String> allowedFrameStyles;
 
-		static RawConfig from(ServerConfig c) {
-			RawConfig r = new RawConfig();
-			r.diskQuotaBytes = c.diskQuotaBytes;
-			r.createPermission = c.createPermission.name();
-			r.adminPermissionLevel = c.adminPermissionLevel;
-			return r;
+		static RawConfig from(ServerConfig cfg) {
+			RawConfig raw = new RawConfig();
+			raw.diskQuotaBytes = cfg.diskQuotaBytes;
+			raw.createPermission = cfg.createPermission.name();
+			raw.adminPermissionLevel = cfg.adminPermissionLevel;
+			raw.allowedFrameStyles = new ArrayList<>(cfg.allowedFrameStyles);
+			return raw;
 		}
 	}
 }

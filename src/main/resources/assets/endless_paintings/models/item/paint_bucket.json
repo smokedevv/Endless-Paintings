@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "endless_paintings:item/paint_bucket_empty"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "endless_paintings:filled": 1.0
+      },
+      "model": "endless_paintings:item/paint_bucket_filled"
+    }
+  ]
+}

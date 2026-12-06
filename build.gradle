@@ -31,6 +31,11 @@ loom {
 		client {
 			runDir = "run-client"
 		}
+		clientShowcase {
+			client()
+			runDir = "run-client"
+			programArgs "--quickPlaySingleplayer", "FramesShowcase"
+		}
 		server {
 			runDir = "run-server"
 		}
