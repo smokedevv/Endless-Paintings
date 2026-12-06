@@ -4,7 +4,7 @@
 
 <div align="center">
 
-[![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-52A535?style=flat)](https://www.minecraft.net/) [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat)](https://fabricmc.net/) [![Version](https://img.shields.io/badge/Version-0.1.0-C99A49?style=flat)](#) [![Languages](https://img.shields.io/badge/Languages-EN%20%7C%20UA-326799?style=flat)](#english) [![Author](https://img.shields.io/badge/Author-smokedev1-6B4C8C?style=flat)](https://github.com/smokedevv) [![License](https://img.shields.io/badge/License-MIT-blue?style=flat)](LICENSE)
+[![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-52A535?style=flat)](https://www.minecraft.net/) [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat)](https://fabricmc.net/) [![Version](https://img.shields.io/badge/Version-0.2.0-C99A49?style=flat)](#) [![Languages](https://img.shields.io/badge/Languages-EN%20%7C%20UA-326799?style=flat)](#english) [![Author](https://img.shields.io/badge/Author-smokedev1-6B4C8C?style=flat)](https://github.com/smokedevv) [![License](https://img.shields.io/badge/License-MIT-blue?style=flat)](LICENSE)
 
 [English](#english) | [Українська](#українська)
 
