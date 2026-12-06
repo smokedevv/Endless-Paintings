@@ -100,9 +100,8 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		PoseStack.Pose pose = poseStack.last();
 		float halfD = CANVAS_THICKNESS * 0.5F;
 
-		// 1. Frame / stretcher box (uses painting's FrameStyle when painted, Oak when blank)
-		ResourceLocation frameTex = (isPainted && data != null) ? data.frameStyle().texture() : FRAME_TEXTURE;
-		VertexConsumer frameVc = buffer.getBuffer(RenderType.entitySolid(frameTex));
+		// 1. Frame / stretcher box
+		VertexConsumer frameVc = buffer.getBuffer(RenderType.entitySolid(FRAME_TEXTURE));
 		renderFrameBox(pose, frameVc, halfW, halfH, halfD, light);
 
 		// 2. Front surface (outward -Z facing the artist)

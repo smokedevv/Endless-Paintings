@@ -94,12 +94,25 @@ final class PaintStudioAndPrivacyTest {
 	}
 
 	@Test
-	void everyFrameStyleHasStripAndCornerTextures() {
+	void frameStylesHaveStableIds() {
 		for (FrameStyle style : FrameStyle.values()) {
-			assertNotNull(style.stripTexture(), style.name() + " missing strip texture");
-			assertNotNull(style.cornerTexture(), style.name() + " missing corner texture");
-			assertTrue(style.stripTexture().getPath().endsWith("_strip.png"));
-			assertTrue(style.cornerTexture().getPath().endsWith("_corner.png"));
+			assertNotNull(style.getSerializedName());
+			assertEquals(style, FrameStyle.byNameSafe(style.getSerializedName()));
 		}
+	}
+
+	@Test
+	void paintingDataCopyAndCreatedAtWorkCleanly() {
+		String hash = "a".repeat(64);
+		var orig = ua.smokedev1.endlesspaintings.data.PaintingData.sanitized(
+				hash, 2, 2, ua.smokedev1.endlesspaintings.data.FitMode.STRETCH,
+				"Sunset", java.util.UUID.randomUUID(), "Artist",
+				0f, 0f, 1f, 1f, FrameStyle.GOLD, 1733356800L, false);
+		assertFalse(orig.copy());
+		assertEquals(1733356800L, orig.createdAtEpochSec());
+		var copy = orig.asCopy();
+		assertTrue(copy.copy());
+		assertEquals(orig.createdAtEpochSec(), copy.createdAtEpochSec());
+		assertEquals(FrameStyle.OAK, copy.frameStyle());
 	}
 }

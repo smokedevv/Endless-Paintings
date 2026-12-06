@@ -11,28 +11,19 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.client.EndlessPaintingsClient;
 import ua.smokedev1.endlesspaintings.client.texture.ClientImageManager;
 import ua.smokedev1.endlesspaintings.data.FitMode;
-import ua.smokedev1.endlesspaintings.data.FrameStyle;
 import ua.smokedev1.endlesspaintings.entity.CustomPaintingEntity;
 
 /**
- * Renders CustomPaintingEntity on walls with:
- * - REAL 3D extruded baroque frame bars + carved corner medallions that protrude IN FRONT OF
- *   and overlap the canvas edges like a real gallery frame!
- * - Per-block tiled moulding strip UVs (ZERO texture stretching on 2x2, 3x2, 4x3, 4x4 paintings!)
- * - Front canvas facing outward (-Z after 180 - yRot), left-to-right UVs (never mirrored)
- * - Vanilla block/sky light sampled in front of the painting.
+ * Renders CustomPaintingEntity on walls.
+ * Old frame visuals have been removed prior to the new modular material frame system.
  */
 public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingEntity> {
 	private static final float HALF_DEPTH = CustomPaintingEntity.DEPTH * 0.5F; // 0.03125f
-	private static final float FRAME_BORDER = 0.092F;        // width of 3D moulding bar
-	private static final float FRAME_OVERHANG = 0.034F;      // refined 3D depth protruding in front of canvas
-	private static final float CORNER_EXTRA_RELIEF = 0.004F; // subtle proud corner relief
-	// Clean solid beveled moulding band in strip/corner textures (avoids stretching ornate front filigree onto sides)
-	private static final float SIDE_V0 = 0.35F;
-	private static final float SIDE_V1 = 0.65F;
+	private static final ResourceLocation BACKING_TEXTURE = EndlessPaintingsMod.id("textures/entity/painting_frame.png");
 
 	public CustomPaintingRenderer(EntityRendererProvider.Context context) {
 		super(context);
@@ -45,165 +36,60 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 		// Matches vanilla PaintingRenderer: -Z points OUTWARD toward viewer, +Z into wall, +X is viewer's left, -X is viewer's right.
 		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - dir.toYRot()));
 
-		int wBlocks = entity.getWidthBlocks();
-		int hBlocks = entity.getHeightBlocks();
-		float width = wBlocks;
-		float height = hBlocks;
+		float width = entity.getWidthBlocks();
+		float height = entity.getHeightBlocks();
 		float halfW = width * 0.5F;
 		float halfH = height * 0.5F;
 
 		int light = LevelRenderer.getLightColor(entity.level(), entity.getPos());
 		PoseStack.Pose pose = poseStack.last();
-		FrameStyle style = entity.getFrameStyle();
 
-		// 1. Solid backplank against wall (+HALF_DEPTH)
-		VertexConsumer backVc = buffer.getBuffer(RenderType.entitySolid(style.texture()));
+		// 1. Solid backplank and thin neutral edges against wall
+		VertexConsumer backVc = buffer.getBuffer(RenderType.entitySolid(BACKING_TEXTURE));
 		renderBackplank(pose, backVc, halfW, halfH, HALF_DEPTH, light);
+		renderNeutralEdges(pose, backVc, halfW, halfH, -HALF_DEPTH, HALF_DEPTH, light);
 
-		// 2. Painted canvas recessed slightly inside the 3D frame (z = -HALF_DEPTH), overlapped by frame bars!
+		// 2. Painted canvas (Layer A)
 		ClientImageManager.ResolvedTexture resolved = EndlessPaintingsClient.getImageManager().resolveForRender(entity.getPaintingHash());
-		float canvasW = Math.max(0.1F, width - FRAME_BORDER * 1.85F);
-		float canvasH = Math.max(0.1F, height - FRAME_BORDER * 1.85F);
 		float zCanvas = -HALF_DEPTH;
 
 		if (resolved.state() == ClientImageManager.State.READY && entity.getFitMode() == FitMode.CONTAIN) {
 			VertexConsumer linenVc = buffer.getBuffer(RenderType.entitySolid(ClientImageManager.PLACEHOLDER_LOADING));
-			quadOutward(pose, linenVc, -canvasW * 0.5F, canvasW * 0.5F, -canvasH * 0.5F, canvasH * 0.5F,
+			quadOutward(pose, linenVc, -halfW, halfW, -halfH, halfH,
 					zCanvas + 0.001F, 0.05F, 0.15F, 0.05F, 0.15F, light);
 		}
 
 		VertexConsumer canvasVc = buffer.getBuffer(RenderType.entitySolid(resolved.location()));
 		var pData = entity.getPaintingData();
-		renderFramedCanvas(pose, canvasVc, canvasW, canvasH, zCanvas, resolved, entity.getFitMode(),
+		renderFramedCanvas(pose, canvasVc, width, height, zCanvas, resolved, entity.getFitMode(),
 				pData.cropU0(), pData.cropV0(), pData.cropU1(), pData.cropV1(), light);
-
-		// 3. REAL 3D extruded moulding bars tiled cleanly per block (ZERO stretching!)
-		float zFront = -HALF_DEPTH - FRAME_OVERHANG;
-		float zBack = HALF_DEPTH;
-		VertexConsumer stripVc = buffer.getBuffer(RenderType.entitySolid(style.stripTexture()));
-		renderTiled3DFrameBars(pose, stripVc, halfW, halfH, wBlocks, hBlocks, zFront, zBack, light);
-
-		// 4. 4 carved 3D corner medallion blocks sitting slightly proud of the bars
-		VertexConsumer cornerVc = buffer.getBuffer(RenderType.entitySolid(style.cornerTexture()));
-		render3DCorners(pose, cornerVc, halfW, halfH, zFront - CORNER_EXTRA_RELIEF, zBack, light);
 
 		poseStack.popPose();
 		super.render(entity, entityYaw, partialTick, poseStack, buffer, packedLight);
 	}
 
-	/**
-	 * Renders 4 real 3D extruded moulding bars (Top, Bottom, Left, Right) in 1-block tiled segments
-	 * so ornate filigree repeats crisply on any painting size (1x1 up to 4x4) with zero stretching.
-	 */
-	private static void renderTiled3DFrameBars(
-			PoseStack.Pose pose, VertexConsumer vc,
-			float halfW, float halfH, int wBlocks, int hBlocks,
-			float zFront, float zBack, int light
-	) {
-		float b = FRAME_BORDER;
-		float innerLeft = -halfW + b;
-		float innerRight = halfW - b;
-		float innerBottom = -halfH + b;
-		float innerTop = halfH - b;
-
-		// Top & bottom horizontal bars tiled in wBlocks segments
-		float segW = (innerRight - innerLeft) / wBlocks;
-		for (int i = 0; i < wBlocks; i++) {
-			float x0 = innerLeft + i * segW;
-			float x1 = x0 + segW;
-			// Top bar (outer edge at +halfH, inner edge at innerTop -> v=0 outer, v=1 inner)
-			drawHorizontalBar3D(pose, vc, x0, x1, innerTop, halfH, zFront, zBack, false, light);
-			// Bottom bar (outer edge at -halfH, inner edge at innerBottom -> flip v so outer outline is at bottom)
-			drawHorizontalBar3D(pose, vc, x0, x1, -halfH, innerBottom, zFront, zBack, true, light);
-		}
-
-		// Left (+X) & right (-X) vertical bars tiled in hBlocks segments
-		float segH = (innerTop - innerBottom) / hBlocks;
-		for (int i = 0; i < hBlocks; i++) {
-			float y0 = innerBottom + i * segH;
-			float y1 = y0 + segH;
-			// Viewer's right bar (-halfW .. innerLeft)
-			drawVerticalBar3D(pose, vc, -halfW, innerLeft, y0, y1, zFront, zBack, false, light);
-			// Viewer's left bar (innerRight .. +halfW)
-			drawVerticalBar3D(pose, vc, innerRight, halfW, y0, y1, zFront, zBack, true, light);
-		}
-	}
-
-	private static void drawHorizontalBar3D(PoseStack.Pose pose, VertexConsumer vc,
-											float x0, float x1, float y0, float y1,
-											float zFront, float zBack, boolean flipV, int light) {
-		float vTop = flipV ? 1.0F : 0.0F;
-		float vBot = flipV ? 0.0F : 1.0F;
-		// Front ornate face (-Z)
-		quadOutward(pose, vc, x0, x1, y0, y1, zFront, 0.0F, 1.0F, vTop, vBot, light);
-		// Top side face (+Y) — clean solid beveled moulding profile
-		vertex(pose, vc, x0, y1, zFront, 0.0F, SIDE_V1, 0, 1, 0, light);
-		vertex(pose, vc, x0, y1, zBack, 0.0F, SIDE_V0, 0, 1, 0, light);
-		vertex(pose, vc, x1, y1, zBack, 1.0F, SIDE_V0, 0, 1, 0, light);
-		vertex(pose, vc, x1, y1, zFront, 1.0F, SIDE_V1, 0, 1, 0, light);
-		// Bottom side face (-Y — clean inner rabbet overlapping canvas)
-		vertex(pose, vc, x0, y0, zBack, 0.0F, SIDE_V0, 0, -1, 0, light);
-		vertex(pose, vc, x0, y0, zFront, 0.0F, SIDE_V1, 0, -1, 0, light);
-		vertex(pose, vc, x1, y0, zFront, 1.0F, SIDE_V1, 0, -1, 0, light);
-		vertex(pose, vc, x1, y0, zBack, 1.0F, SIDE_V0, 0, -1, 0, light);
-	}
-
-	private static void drawVerticalBar3D(PoseStack.Pose pose, VertexConsumer vc,
-										  float x0, float x1, float y0, float y1,
-										  float zFront, float zBack, boolean flipOuter, int light) {
-		// Rotated UVs: strip X runs along vertical Y (0..1), strip Y runs across bar thickness (outer=0 -> inner=1)
-		float vLeft = flipOuter ? 0.0F : 1.0F;  // x1 is viewer's left
-		float vRight = flipOuter ? 1.0F : 0.0F; // x0 is viewer's right
-		// Front ornate face (-Z)
-		vertex(pose, vc, x0, y0, zFront, 1.0F, vRight, 0, 0, -1, light);
-		vertex(pose, vc, x0, y1, zFront, 0.0F, vRight, 0, 0, -1, light);
-		vertex(pose, vc, x1, y1, zFront, 0.0F, vLeft, 0, 0, -1, light);
-		vertex(pose, vc, x1, y0, zFront, 1.0F, vLeft, 0, 0, -1, light);
-		// -X side face — clean solid moulding profile
-		vertex(pose, vc, x0, y0, zFront, 1.0F, SIDE_V1, -1, 0, 0, light);
-		vertex(pose, vc, x0, y0, zBack, 1.0F, SIDE_V0, -1, 0, 0, light);
-		vertex(pose, vc, x0, y1, zBack, 0.0F, SIDE_V0, -1, 0, 0, light);
-		vertex(pose, vc, x0, y1, zFront, 0.0F, SIDE_V1, -1, 0, 0, light);
-		// +X side face — clean solid moulding profile
-		vertex(pose, vc, x1, y0, zBack, 1.0F, SIDE_V0, 1, 0, 0, light);
-		vertex(pose, vc, x1, y0, zFront, 1.0F, SIDE_V1, 1, 0, 0, light);
-		vertex(pose, vc, x1, y1, zFront, 0.0F, SIDE_V1, 1, 0, 0, light);
-		vertex(pose, vc, x1, y1, zBack, 0.0F, SIDE_V0, 1, 0, 0, light);
-	}
-
-	private static void render3DCorners(PoseStack.Pose pose, VertexConsumer vc, float halfW, float halfH, float zFront, float zBack, int light) {
-		float b = FRAME_BORDER + 0.003F;
-		drawBox3D(pose, vc, -halfW, -halfW + b, halfH - b, halfH, zFront, zBack, light);
-		drawBox3D(pose, vc, halfW - b, halfW, halfH - b, halfH, zFront, zBack, light);
-		drawBox3D(pose, vc, -halfW, -halfW + b, -halfH, -halfH + b, zFront, zBack, light);
-		drawBox3D(pose, vc, halfW - b, halfW, -halfH, -halfH + b, zFront, zBack, light);
-	}
-
-	private static void drawBox3D(PoseStack.Pose pose, VertexConsumer vc, float x0, float x1, float y0, float y1, float zFront, float zBack, int light) {
-		// Front carved medallion face
-		quadOutward(pose, vc, x0, x1, y0, y1, zFront, 0.0F, 1.0F, 0.0F, 1.0F, light);
-		// Clean solid material sides (sampled from corner bevel band 0.30..0.42 — zero stretched filigree!)
-		float u0 = 0.30F, u1 = 0.42F, v0 = 0.30F, v1 = 0.42F;
-		// Top
-		vertex(pose, vc, x0, y1, zFront, u0, v0, 0, 1, 0, light);
-		vertex(pose, vc, x0, y1, zBack, u0, v1, 0, 1, 0, light);
-		vertex(pose, vc, x1, y1, zBack, u1, v1, 0, 1, 0, light);
-		vertex(pose, vc, x1, y1, zFront, u1, v0, 0, 1, 0, light);
-		// Bottom
-		vertex(pose, vc, x0, y0, zBack, u0, v0, 0, -1, 0, light);
-		vertex(pose, vc, x0, y0, zFront, u0, v1, 0, -1, 0, light);
-		vertex(pose, vc, x1, y0, zFront, u1, v1, 0, -1, 0, light);
-		vertex(pose, vc, x1, y0, zBack, u1, v0, 0, -1, 0, light);
-		// -X
-		vertex(pose, vc, x0, y0, zFront, u0, v1, -1, 0, 0, light);
-		vertex(pose, vc, x0, y0, zBack, u1, v1, -1, 0, 0, light);
-		vertex(pose, vc, x0, y1, zBack, u1, v0, -1, 0, 0, light);
-		vertex(pose, vc, x0, y1, zFront, u0, v0, -1, 0, 0, light);
-		// +X
-		vertex(pose, vc, x1, y0, zBack, u0, v1, 1, 0, 0, light);
-		vertex(pose, vc, x1, y0, zFront, u1, v1, 1, 0, 0, light);
-		vertex(pose, vc, x1, y1, zFront, u1, v0, 1, 0, 0, light);
-		vertex(pose, vc, x1, y1, zBack, u0, v0, 1, 0, 0, light);
+	private static void renderNeutralEdges(PoseStack.Pose pose, VertexConsumer vc,
+										   float halfW, float halfH, float zFront, float zBack, int light) {
+		// Top (+Y)
+		vertex(pose, vc, -halfW, halfH, zFront, 0.0F, 0.0F, 0, 1, 0, light);
+		vertex(pose, vc, -halfW, halfH, zBack, 0.0F, 0.125F, 0, 1, 0, light);
+		vertex(pose, vc, halfW, halfH, zBack, 1.0F, 0.125F, 0, 1, 0, light);
+		vertex(pose, vc, halfW, halfH, zFront, 1.0F, 0.0F, 0, 1, 0, light);
+		// Bottom (-Y)
+		vertex(pose, vc, -halfW, -halfH, zBack, 0.0F, 0.125F, 0, -1, 0, light);
+		vertex(pose, vc, -halfW, -halfH, zFront, 0.0F, 0.0F, 0, -1, 0, light);
+		vertex(pose, vc, halfW, -halfH, zFront, 1.0F, 0.0F, 0, -1, 0, light);
+		vertex(pose, vc, halfW, -halfH, zBack, 1.0F, 0.125F, 0, -1, 0, light);
+		// -X (viewer's right)
+		vertex(pose, vc, -halfW, -halfH, zFront, 0.0F, 1.0F, -1, 0, 0, light);
+		vertex(pose, vc, -halfW, -halfH, zBack, 0.125F, 1.0F, -1, 0, 0, light);
+		vertex(pose, vc, -halfW, halfH, zBack, 0.125F, 0.0F, -1, 0, 0, light);
+		vertex(pose, vc, -halfW, halfH, zFront, 0.0F, 0.0F, -1, 0, 0, light);
+		// +X (viewer's left)
+		vertex(pose, vc, halfW, -halfH, zBack, 0.125F, 1.0F, 1, 0, 0, light);
+		vertex(pose, vc, halfW, -halfH, zFront, 0.0F, 1.0F, 1, 0, 0, light);
+		vertex(pose, vc, halfW, halfH, zFront, 0.0F, 0.0F, 1, 0, 0, light);
+		vertex(pose, vc, halfW, halfH, zBack, 0.125F, 0.0F, 1, 0, 0, light);
 	}
 
 	private static void renderBackplank(PoseStack.Pose pose, VertexConsumer vc, float halfW, float halfH, float zBack, int light) {
@@ -269,6 +155,6 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 
 	@Override
 	public ResourceLocation getTextureLocation(CustomPaintingEntity entity) {
-		return entity.getFrameStyle().texture();
+		return BACKING_TEXTURE;
 	}
 }

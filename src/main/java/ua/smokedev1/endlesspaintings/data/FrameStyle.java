@@ -16,7 +16,13 @@ public enum FrameStyle implements StringRepresentable {
 	IRON("iron", true),
 	GOLD("gold", true),
 	COPPER("copper", true),
-	NETHERITE("netherite", true);
+	NETHERITE("netherite", true),
+	FRAMELESS("frameless", false),
+	CHERRY("cherry", false),
+	BAMBOO("bamboo", false),
+	QUARTZ("quartz", false),
+	AMETHYST("amethyst", true),
+	EMERALD("emerald", true);
 
 	public static final Codec<FrameStyle> CODEC = StringRepresentable.fromEnum(FrameStyle::values);
 	public static final StreamCodec<ByteBuf, FrameStyle> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
@@ -27,15 +33,11 @@ public enum FrameStyle implements StringRepresentable {
 	private final String id;
 	private final boolean metallic;
 	private final ResourceLocation texture;
-	private final ResourceLocation stripTexture;
-	private final ResourceLocation cornerTexture;
 
 	FrameStyle(String id, boolean metallic) {
 		this.id = id;
 		this.metallic = metallic;
-		this.texture = EndlessPaintingsMod.id("textures/entity/frame_" + id + ".png");
-		this.stripTexture = EndlessPaintingsMod.id("textures/entity/frame_" + id + "_strip.png");
-		this.cornerTexture = EndlessPaintingsMod.id("textures/entity/frame_" + id + "_corner.png");
+		this.texture = EndlessPaintingsMod.id("textures/entity/painting_frame.png");
 	}
 
 	@Override
@@ -47,16 +49,12 @@ public enum FrameStyle implements StringRepresentable {
 		return metallic;
 	}
 
+	public boolean isFrameless() {
+		return this == FRAMELESS;
+	}
+
 	public ResourceLocation texture() {
 		return texture;
-	}
-
-	public ResourceLocation stripTexture() {
-		return stripTexture;
-	}
-
-	public ResourceLocation cornerTexture() {
-		return cornerTexture;
 	}
 
 	public String translationKey() {
