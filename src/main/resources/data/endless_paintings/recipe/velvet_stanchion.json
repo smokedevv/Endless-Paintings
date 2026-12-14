@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "pattern": [
+    " G ",
+    "RGR",
+    " I "
+  ],
+  "key": {
+    "G": { "item": "minecraft:gold_ingot" },
+    "R": { "item": "minecraft:red_wool" },
+    "I": { "item": "minecraft:iron_ingot" }
+  },
+  "result": {
+    "id": "endless_paintings:velvet_stanchion",
+    "count": 2
+  }
+}

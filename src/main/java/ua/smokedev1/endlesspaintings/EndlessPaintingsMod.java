@@ -46,16 +46,27 @@ public final class EndlessPaintingsMod implements ModInitializer {
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
 			EndlessPaintingsCommand.register(dispatcher);
-			ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.register(dispatcher);
+			if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+				ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.register(dispatcher);
+			}
 		});
-		ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.registerAutoJoinHook();
+		if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+			ua.smokedev1.endlesspaintings.command.FrameShowcaseCommand.registerAutoJoinHook();
+		}
 
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
 			Path storageDir = server.getWorldPath(LevelResource.ROOT).resolve(MOD_ID);
 			worldStorage = new WorldImageStorage(storageDir);
 		});
 
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> worldStorage = null);
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			worldStorage = null;
+			ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.clearAllPulls();
+		});
+
+		// Drop any velvet rope a player was holding when they leave the server
+		net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+				ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.cancelActivePull(server, handler.getPlayer().getUUID(), false));
 
 		LOGGER.info("Endless Paintings initialized (diskQuota={} MiB, createPermission={})",
 				serverConfig.diskQuotaBytes() / (1024L * 1024L),

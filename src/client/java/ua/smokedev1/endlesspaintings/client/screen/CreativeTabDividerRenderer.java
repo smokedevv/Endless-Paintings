@@ -66,7 +66,7 @@ public final class CreativeTabDividerRenderer {
 			ResourceLocation tex = stack.is(ModItems.HEADER_FRAMES) ? BANNER_FRAMES : BANNER_STUDIO;
 			com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
 			g.pose().pushPose();
-			g.pose().translate(0.0F, 0.0F, 260.0F);
+			g.pose().translate(0.0F, 0.0F, 150.0F);
 			g.blit(tex, bx, by, 0, 0, BANNER_W, BANNER_H, BANNER_W, BANNER_H);
 			g.drawString(font, AtelierWidgets.styled(title), bx + 6, by + 5, 0xFFF2D488, true);
 			g.pose().popPose();

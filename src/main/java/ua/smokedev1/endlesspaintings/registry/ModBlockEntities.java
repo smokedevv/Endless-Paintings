@@ -20,6 +20,12 @@ public final class ModBlockEntities {
 			BlockEntityType.Builder.of(DeskFrameBlockEntity::new, ModBlocks.DESK_FRAME).build(null)
 	);
 
+	public static final BlockEntityType<ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity> VELVET_STANCHION = Registry.register(
+			BuiltInRegistries.BLOCK_ENTITY_TYPE,
+			EndlessPaintingsMod.id("velvet_stanchion"),
+			BlockEntityType.Builder.of(ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity::new, ModBlocks.VELVET_STANCHION).build(null)
+	);
+
 	private ModBlockEntities() {
 	}
 

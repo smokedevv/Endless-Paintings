@@ -17,22 +17,32 @@ public final class ModCreativeTabs {
 					.title(Component.translatable("itemGroup.endless_paintings.main"))
 					.icon(() -> new ItemStack(ModItems.EASEL))
 					.displayItems((params, output) -> {
-						// Section 1: Studio (9-slot header banner row + items padded to 9)
+						// Section 1: Studio (9-slot header banner row + 10 studio items padded to 18)
 						acceptRow(output, ModItems.HEADER_STUDIO, 9);
 						output.accept(ModItems.EASEL);
 						output.accept(ModItems.COPY_TABLE);
 						output.accept(ModItems.DESK_FRAME);
 						output.accept(ModItems.GALLERY_LAMP);
+						output.accept(ModItems.VELVET_STANCHION);
 						output.accept(ModItems.BLANK_CANVAS);
-						output.accept(ModItems.PAINT_CAN);
 						output.accept(ModItems.PAINT_BUCKET);
 						output.accept(ModItems.EASEL_PAINT);
-						acceptRow(output, ModItems.TAB_SPACER, 1);
+						output.accept(ModItems.ARTIST_PALETTE);
+						output.accept(ModItems.ARTIST_ALBUM);
+						acceptRow(output, ModItems.TAB_SPACER, 8);
 
-						// Section 2: Picture Frames (9-slot header banner row + 8 material frames)
+						// Section 2: Picture Frames (9-slot header banner row + 24 material frames)
 						acceptRow(output, ModItems.HEADER_FRAMES, 9);
 						output.accept(ModItems.OAK_FRAME);
+						output.accept(ModItems.SPRUCE_FRAME);
+						output.accept(ModItems.BIRCH_FRAME);
+						output.accept(ModItems.JUNGLE_FRAME);
+						output.accept(ModItems.ACACIA_FRAME);
 						output.accept(ModItems.DARK_OAK_FRAME);
+						output.accept(ModItems.MANGROVE_FRAME);
+						output.accept(ModItems.CHERRY_FRAME);
+						output.accept(ModItems.BAMBOO_FRAME);
+						output.accept(ModItems.WARPED_FRAME);
 						output.accept(ModItems.GOLD_FRAME);
 						output.accept(ModItems.COPPER_FRAME);
 						output.accept(ModItems.IRON_FRAME);
@@ -41,6 +51,12 @@ public final class ModCreativeTabs {
 						output.accept(ModItems.NETHERITE_FRAME);
 						output.accept(ModItems.CRIMSON_FRAME);
 						output.accept(ModItems.SOUL_FIRE_FRAME);
+						output.accept(ModItems.END_CHORUS_FRAME);
+						output.accept(ModItems.END_CRYSTAL_FRAME);
+						output.accept(ModItems.PRISMARINE_FRAME);
+						output.accept(ModItems.SCULK_FRAME);
+						output.accept(ModItems.FESTIVE_GARLAND_FRAME);
+						output.accept(ModItems.FROST_ICE_FRAME);
 					})
 					.build()
 	);

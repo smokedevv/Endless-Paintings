@@ -82,11 +82,16 @@ public final class ImageValidatorAndEncoder {
 		}
 	}
 
-	private static final ExecutorService DECODE_WATCHDOG_POOL = Executors.newCachedThreadPool(r -> {
-		Thread t = new Thread(r, "endless-paintings-decode");
-		t.setDaemon(true);
-		return t;
-	});
+	private static final ExecutorService DECODE_WATCHDOG_POOL = new java.util.concurrent.ThreadPoolExecutor(
+			0, 4, 30L, TimeUnit.SECONDS,
+			new java.util.concurrent.LinkedBlockingQueue<>(32),
+			r -> {
+				Thread t = new Thread(r, "endless-paintings-decode");
+				t.setDaemon(true);
+				return t;
+			},
+			new java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
+	);
 
 	private ImageValidatorAndEncoder() {
 	}
@@ -347,9 +352,9 @@ public final class ImageValidatorAndEncoder {
 					} else {
 						return 1;
 					}
-					int ifdOffset = readUInt32(jpeg, tiff + 4, littleEndian);
-					if (ifdOffset < 8 || tiff + ifdOffset + 2 > segEnd) return 1;
-					int ifdPos = tiff + ifdOffset;
+					long ifdOffset = Integer.toUnsignedLong(readUInt32(jpeg, tiff + 4, littleEndian));
+					if (ifdOffset < 8L || (long) tiff + ifdOffset + 2L > segEnd) return 1;
+					int ifdPos = (int) ((long) tiff + ifdOffset);
 					int count = readUInt16(jpeg, ifdPos, littleEndian);
 					int entryPos = ifdPos + 2;
 					for (int i = 0; i < count && entryPos + 12 <= segEnd; i++, entryPos += 12) {
@@ -467,6 +472,58 @@ public final class ImageValidatorAndEncoder {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Counts how many pixels in a PNG differ from the blank linen background (#E8DFCE).
+	 * Used to compute the exact pixel paint cost of a finished painting for the Copy Table.
+	 */
+	public static int countPaintedPixels(byte[] pngBytes) {
+		if (pngBytes == null || pngBytes.length == 0) {
+			return 0;
+		}
+		try {
+			BufferedImage bi = ImageIO.read(new ByteArrayInputStream(pngBytes));
+			if (bi == null) {
+				return 0;
+			}
+			int bgRgb = TRANSPARENCY_CANVAS_BG.getRGB() & 0x00FFFFFF;
+			int w = bi.getWidth();
+			int h = bi.getHeight();
+			int painted = 0;
+			for (int y = 0; y < h; y++) {
+				for (int x = 0; x < w; x++) {
+					if ((bi.getRGB(x, y) & 0x00FFFFFF) != bgRgb) {
+						painted++;
+					}
+				}
+			}
+			return painted;
+		} catch (Exception e) {
+			return 0;
+		}
+	}
+
+	/**
+	 * Extracts up to {@code maxColors} used colors from a PNG image for copying a painting's palette.
+	 */
+	public static java.util.List<Integer> extractPalette(byte[] pngBytes, int maxColors) {
+		if (pngBytes == null || pngBytes.length == 0 || maxColors <= 0) {
+			return java.util.List.of();
+		}
+		try {
+			BufferedImage bi = ImageIO.read(new ByteArrayInputStream(pngBytes));
+			if (bi == null) {
+				return java.util.List.of();
+			}
+			int w = bi.getWidth();
+			int h = bi.getHeight();
+			int[] argb = new int[w * h];
+			bi.getRGB(0, 0, w, h, argb, 0, w);
+			return ua.smokedev1.endlesspaintings.util.PixelArtGeometry.extractPalette(argb, maxColors);
+		} catch (Exception e) {
+			return java.util.List.of();
+		}
 	}
 
 	private static int skipGifSubBlocks(byte[] gif, int pos) {

@@ -68,6 +68,12 @@ public final class CustomPaintingEntity extends HangingEntity {
 			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.LONG);
 	private static final EntityDataAccessor<Boolean> DATA_IS_COPY =
 			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Integer> DATA_PIXEL_WIDTH =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<Integer> DATA_PIXEL_HEIGHT =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<Integer> DATA_PAINTED_PIXELS =
+			SynchedEntityData.defineId(CustomPaintingEntity.class, EntityDataSerializers.INT);
 
 	public CustomPaintingEntity(EntityType<? extends CustomPaintingEntity> entityType, Level level) {
 		super(entityType, level);
@@ -99,6 +105,9 @@ public final class CustomPaintingEntity extends HangingEntity {
 		builder.define(DATA_FRAME_STYLE, FrameStyle.DEFAULT.getSerializedName());
 		builder.define(DATA_CREATED_AT, 0L);
 		builder.define(DATA_IS_COPY, false);
+		builder.define(DATA_PIXEL_WIDTH, 0);
+		builder.define(DATA_PIXEL_HEIGHT, 0);
+		builder.define(DATA_PAINTED_PIXELS, PaintingData.UNKNOWN_PAINTED_PIXELS);
 	}
 
 	@Override
@@ -125,6 +134,9 @@ public final class CustomPaintingEntity extends HangingEntity {
 		this.entityData.set(DATA_FRAME_STYLE, data.frameStyle().getSerializedName());
 		this.entityData.set(DATA_CREATED_AT, data.createdAtEpochSec());
 		this.entityData.set(DATA_IS_COPY, data.copy());
+		this.entityData.set(DATA_PIXEL_WIDTH, data.pixelWidth());
+		this.entityData.set(DATA_PIXEL_HEIGHT, data.pixelHeight());
+		this.entityData.set(DATA_PAINTED_PIXELS, data.paintedPixels());
 		this.recalculateBoundingBox();
 	}
 
@@ -153,7 +165,10 @@ public final class CustomPaintingEntity extends HangingEntity {
 				this.entityData.get(DATA_CROP_V1),
 				getFrameStyle(),
 				this.entityData.get(DATA_CREATED_AT),
-				this.entityData.get(DATA_IS_COPY)
+				this.entityData.get(DATA_IS_COPY),
+				this.entityData.get(DATA_PIXEL_WIDTH),
+				this.entityData.get(DATA_PIXEL_HEIGHT),
+				this.entityData.get(DATA_PAINTED_PIXELS)
 		);
 	}
 
@@ -175,6 +190,9 @@ public final class CustomPaintingEntity extends HangingEntity {
 
 	@Override
 	protected AABB calculateBoundingBox(BlockPos pos, Direction direction) {
+		if (pos == null) {
+			pos = this.blockPosition();
+		}
 		int width = getWidthBlocks();
 		int height = getHeightBlocks();
 
@@ -235,12 +253,17 @@ public final class CustomPaintingEntity extends HangingEntity {
 		if (creativeBreaker) {
 			return;
 		}
-		// Survival drop: painting drops frameless, and any installed frame drops separately as its item (zero dupes, zero loss!)
+		// Survival drop: Shift-breaking keeps the frame attached to the painting; normal break drops painting + frame separately!
+		boolean sneakingBreaker = brokenEntity instanceof Player player && player.isShiftKeyDown();
 		FrameStyle appliedFrame = getFrameStyle();
-		this.spawnAtLocation(createItemStackWithFrame(FrameStyle.FRAMELESS));
-		net.minecraft.world.item.Item frameItem = frameItemFor(appliedFrame);
-		if (frameItem != null) {
-			this.spawnAtLocation(new ItemStack(frameItem));
+		if (sneakingBreaker) {
+			this.spawnAtLocation(createItemStack());
+		} else {
+			this.spawnAtLocation(createItemStackWithFrame(FrameStyle.FRAMELESS));
+			net.minecraft.world.item.Item frameItem = frameItemFor(appliedFrame);
+			if (frameItem != null) {
+				this.spawnAtLocation(new ItemStack(frameItem));
+			}
 		}
 	}
 
@@ -252,9 +275,32 @@ public final class CustomPaintingEntity extends HangingEntity {
 	@Override
 	public InteractionResult interact(Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
+		// Right-clicking any hung painting with an Artist's Palette copies all colors used in that painting!
+		if (stack.is(ModItems.ARTIST_PALETTE)) {
+			if (stack.getCount() != 1) {
+				return InteractionResult.PASS;
+			}
+			if (!this.level().isClientSide) {
+				PaintingData data = getPaintingData();
+				String customTitle = this.hasCustomName() ? this.getCustomName().getString() : "";
+				if (ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.copyPaletteFromPainting(stack, data, customTitle)) {
+					var copied = ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.getData(stack);
+					this.playSound(SoundEvents.DYE_USE, 0.9F, 1.1F);
+					player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+							"message.endless_paintings.palette_copied",
+							ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.displayPaletteName(copied),
+							copied.colors().size())
+							.withStyle(net.minecraft.ChatFormatting.GOLD), true);
+				}
+			}
+			return InteractionResult.sidedSuccess(this.level().isClientSide);
+		}
 		// Right-clicking a painting with a Gallery Lamp mounts the lamp dead-center directly above the painting
 		if (stack.is(ModItems.GALLERY_LAMP)) {
 			BlockPos lampPos = computeLampPos();
+			if (!player.mayBuild() || !this.level().mayInteract(player, lampPos)) {
+				return InteractionResult.FAIL;
+			}
 			if (this.level().isInWorldBounds(lampPos) && this.level().getBlockState(lampPos).canBeReplaced()) {
 				if (!this.level().isClientSide) {
 					boolean evenWidth = getWidthBlocks() % 2 == 0;
@@ -275,6 +321,9 @@ public final class CustomPaintingEntity extends HangingEntity {
 		}
 		// Shears strip any installed frame back to FRAMELESS, returning the frame item and damaging shears by 1 durability
 		if (stack.is(net.minecraft.world.item.Items.SHEARS)) {
+			if (!player.mayBuild() || !this.level().mayInteract(player, this.blockPosition())) {
+				return InteractionResult.FAIL;
+			}
 			FrameStyle prev = getFrameStyle();
 			if (prev == FrameStyle.FRAMELESS) {
 				return InteractionResult.PASS;
@@ -300,6 +349,9 @@ public final class CustomPaintingEntity extends HangingEntity {
 		}
 		// Right-click with any PaintingFrameItem installs it (or hot-swaps an existing frame, returning the previous one!)
 		if (stack.getItem() instanceof PaintingFrameItem frameItem) {
+			if (!player.mayBuild() || !this.level().mayInteract(player, this.blockPosition())) {
+				return InteractionResult.FAIL;
+			}
 			FrameStyle next = frameItem.getStyle();
 			FrameStyle prev = getFrameStyle();
 			if (prev == next) {
@@ -310,12 +362,22 @@ public final class CustomPaintingEntity extends HangingEntity {
 					return InteractionResult.FAIL;
 				}
 				setFrameStyle(next);
-				if (next == FrameStyle.AMETHYST) {
+				if (next == FrameStyle.AMETHYST || next == FrameStyle.END_CRYSTAL) {
 					this.playSound(SoundEvents.AMETHYST_BLOCK_PLACE, 0.9F, 1.1F);
 				} else if (next == FrameStyle.SOUL_FIRE) {
 					this.playSound(SoundEvents.SOUL_ESCAPE.value(), 0.9F, 1.0F);
 				} else if (next == FrameStyle.CRIMSON) {
 					this.playSound(SoundEvents.NETHER_WOOD_PLACE, 0.9F, 1.0F);
+				} else if (next == FrameStyle.END_CHORUS) {
+					this.playSound(SoundEvents.CHORUS_FLOWER_GROW, 0.85F, 1.1F);
+				} else if (next == FrameStyle.PRISMARINE) {
+					this.playSound(SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, 0.9F, 1.0F);
+				} else if (next == FrameStyle.SCULK) {
+					this.playSound(SoundEvents.SCULK_BLOCK_PLACE, 0.9F, 1.0F);
+				} else if (next == FrameStyle.FESTIVE_GARLAND) {
+					this.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.95F, 1.2F);
+				} else if (next == FrameStyle.FROST_ICE) {
+					this.playSound(SoundEvents.GLASS_PLACE, 0.9F, 1.15F);
 				} else if (next.isMetallic()) {
 					this.playSound(SoundEvents.ARMOR_EQUIP_GOLD.value(), 0.85F, 1.0F);
 				} else {
@@ -362,7 +424,15 @@ public final class CustomPaintingEntity extends HangingEntity {
 		return switch (style) {
 			case FRAMELESS -> null;
 			case OAK -> ModItems.OAK_FRAME;
+			case SPRUCE -> ModItems.SPRUCE_FRAME;
+			case BIRCH -> ModItems.BIRCH_FRAME;
+			case JUNGLE -> ModItems.JUNGLE_FRAME;
+			case ACACIA -> ModItems.ACACIA_FRAME;
 			case DARK_OAK -> ModItems.DARK_OAK_FRAME;
+			case MANGROVE -> ModItems.MANGROVE_FRAME;
+			case CHERRY -> ModItems.CHERRY_FRAME;
+			case BAMBOO -> ModItems.BAMBOO_FRAME;
+			case WARPED -> ModItems.WARPED_FRAME;
 			case GOLD -> ModItems.GOLD_FRAME;
 			case COPPER -> ModItems.COPPER_FRAME;
 			case IRON -> ModItems.IRON_FRAME;
@@ -371,6 +441,12 @@ public final class CustomPaintingEntity extends HangingEntity {
 			case NETHERITE -> ModItems.NETHERITE_FRAME;
 			case CRIMSON -> ModItems.CRIMSON_FRAME;
 			case SOUL_FIRE -> ModItems.SOUL_FIRE_FRAME;
+			case END_CHORUS -> ModItems.END_CHORUS_FRAME;
+			case END_CRYSTAL -> ModItems.END_CRYSTAL_FRAME;
+			case PRISMARINE -> ModItems.PRISMARINE_FRAME;
+			case SCULK -> ModItems.SCULK_FRAME;
+			case FESTIVE_GARLAND -> ModItems.FESTIVE_GARLAND_FRAME;
+			case FROST_ICE -> ModItems.FROST_ICE_FRAME;
 		};
 	}
 
@@ -420,6 +496,16 @@ public final class CustomPaintingEntity extends HangingEntity {
 		tag.putString("FrameStyle", data.frameStyle().getSerializedName());
 		tag.putLong("CreatedAt", data.createdAtEpochSec());
 		tag.putBoolean("IsCopy", data.copy());
+		if (data.pixelWidth() > 0) {
+			tag.putInt("PixelWidth", data.pixelWidth());
+		}
+		if (data.pixelHeight() > 0) {
+			tag.putInt("PixelHeight", data.pixelHeight());
+		}
+		if (data.paintedPixels() >= 0) {
+			tag.putInt("PaintedPixels", data.paintedPixels());
+		}
+		tag.putBoolean("Glowing", false);
 	}
 
 	/**
@@ -429,6 +515,10 @@ public final class CustomPaintingEntity extends HangingEntity {
 	@Override
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
+		if (this.pos == null) {
+			this.pos = this.blockPosition();
+		}
+		this.setGlowingTag(false);
 		PaintingNbtSanitizer.ValidatedNbt parsed = PaintingNbtSanitizer.validateAndSanitize(tag);
 		if (parsed.hadCorruption()) {
 			EndlessPaintingsMod.LOGGER.warn("Sanitized corrupted CustomPaintingEntity NBT at {}: {}", this.pos, parsed.warnings());

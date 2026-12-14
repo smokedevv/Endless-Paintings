@@ -3,7 +3,7 @@
   "category": "misc",
   "pattern": ["PC", "WW", "WW"],
   "key": {
-    "P": { "item": "endless_paintings:paint_can" },
+    "P": { "item": "endless_paintings:paint_bucket" },
     "C": { "item": "endless_paintings:blank_canvas" },
     "W": { "tag": "minecraft:planks" }
   },

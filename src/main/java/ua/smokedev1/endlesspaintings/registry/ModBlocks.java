@@ -31,7 +31,8 @@ public final class ModBlocks {
 			new CopyTableBlock(BlockBehaviour.Properties.of()
 					.mapColor(MapColor.WOOD)
 					.strength(2.5F)
-					.sound(SoundType.WOOD))
+					.sound(SoundType.WOOD)
+					.noOcclusion())
 	);
 
 	public static final Block DESK_FRAME = Registry.register(
@@ -53,6 +54,31 @@ public final class ModBlocks {
 					.sound(SoundType.LANTERN)
 					.noOcclusion()
 					.lightLevel(state -> state.getValue(GalleryLampBlock.LIT) ? 13 : 0))
+	);
+
+	public static final Block VELVET_STANCHION = Registry.register(
+			BuiltInRegistries.BLOCK,
+			EndlessPaintingsMod.id("velvet_stanchion"),
+			new ua.smokedev1.endlesspaintings.block.VelvetStanchionBlock(BlockBehaviour.Properties.of()
+					.mapColor(MapColor.GOLD)
+					.strength(1.5F)
+					.sound(SoundType.METAL)
+					.noOcclusion()
+					.dynamicShape()
+					.pushReaction(PushReaction.DESTROY))
+	);
+
+	public static final Block VELVET_ROPE_SPAN = Registry.register(
+			BuiltInRegistries.BLOCK,
+			EndlessPaintingsMod.id("velvet_rope_span"),
+			new ua.smokedev1.endlesspaintings.block.VelvetRopeSpanBlock(BlockBehaviour.Properties.of()
+					.mapColor(MapColor.COLOR_RED)
+					.strength(-1.0F, 3600000.0F)
+					.sound(SoundType.WOOL)
+					.noOcclusion()
+					.dynamicShape()
+					.noLootTable()
+					.pushReaction(PushReaction.DESTROY))
 	);
 
 	private ModBlocks() {

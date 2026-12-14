@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " WW",
+    "WMW",
+    "WW "
+  ],
+  "key": {
+    "W": {
+      "tag": "minecraft:planks"
+    },
+    "M": {
+      "item": "endless_paintings:easel_paint"
+    }
+  },
+  "result": {
+    "id": "endless_paintings:artist_palette",
+    "count": 1
+  }
+}

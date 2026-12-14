@@ -64,12 +64,28 @@ public final class ClientImageManager {
 	private int tickCounter = 0;
 
 	public void onJoinServer(String serverKey) {
+		ClientTextureCache oldTc = this.textureCache;
+		if (oldTc != null) {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && !mc.isSameThread()) {
+				mc.execute(oldTc::clearAllOnRenderThread);
+			} else {
+				oldTc.clearAllOnRenderThread();
+			}
+		}
+		reassembler.clear();
+		negativeCache.clear();
+		retryAfterMs.clear();
+		requestedHashes.clear();
+
 		ClientConfig cfg = EndlessPaintingsClient.getClientConfig();
 		String serverId = ImageValidatorAndEncoder.sha256Hex(serverKey.getBytes(StandardCharsets.UTF_8)).substring(0, 16);
 		Path gameDir = Minecraft.getInstance().gameDirectory.toPath();
 		Path cacheDir = gameDir.resolve("endless_paintings_cache").resolve(serverId);
 		this.diskCache = new ClientDiskCache(cacheDir, cfg.maxDiskCacheBytes());
-		this.textureCache = new ClientTextureCache(cfg.maxTextureMemoryBytes());
+		ClientTextureCache nextTc = new ClientTextureCache(cfg.maxTextureMemoryBytes());
+		nextTc.setEvictionListener(requestedHashes::remove);
+		this.textureCache = nextTc;
 	}
 
 	public void onDisconnectOnRenderThread() {
@@ -92,7 +108,10 @@ public final class ClientImageManager {
 		}
 		if (++tickCounter >= 100) { // every 5s
 			tickCounter = 0;
-			reassembler.evictTimedOut();
+			for (String timedOut : reassembler.evictTimedOut()) {
+				requestedHashes.remove(timedOut);
+				retryAfterMs.put(timedOut, System.currentTimeMillis() + RATE_LIMIT_BACKOFF_MS);
+			}
 		}
 	}
 
@@ -155,20 +174,22 @@ public final class ClientImageManager {
 			Minecraft.getInstance().execute(() -> {
 				if (ClientPlayNetworking.canSend(RequestImagePayload.TYPE)) {
 					ClientPlayNetworking.send(new RequestImagePayload(hash));
+				} else {
+					requestedHashes.remove(hash);
 				}
 			});
 		});
 	}
 
 	public void onImageChunk(ImageChunkPayload payload) {
-		Optional<byte[]> completed = reassembler.onChunk(payload, (hash, ackedIdx) -> {
+		String hash = payload.hash();
+		Optional<byte[]> completed = reassembler.onChunk(payload, (h, ackedIdx) -> {
 			if (ClientPlayNetworking.canSend(ImageChunkAckPayload.TYPE)) {
-				ClientPlayNetworking.send(new ImageChunkAckPayload(hash, ackedIdx));
+				ClientPlayNetworking.send(new ImageChunkAckPayload(h, ackedIdx));
 			}
 		});
 		if (completed.isPresent()) {
 			byte[] pngBytes = completed.get();
-			String hash = payload.hash();
 			ClientDiskCache dc = this.diskCache;
 			workerPool.execute(() -> {
 				if (dc != null) {
@@ -176,6 +197,10 @@ public final class ClientImageManager {
 				}
 				decodeAndEnqueue(hash, pngBytes);
 			});
+		} else if (!reassembler.isInFlight(hash)) {
+			// Dropped due to corrupt chunk / SHA-256 mismatch -> allow retry after backoff
+			requestedHashes.remove(hash);
+			retryAfterMs.put(hash, System.currentTimeMillis() + RATE_LIMIT_BACKOFF_MS);
 		}
 	}
 
@@ -214,10 +239,22 @@ public final class ClientImageManager {
 	}
 
 	private void decodeAndEnqueue(String hash, byte[] pngBytes) {
+		if (negativeCache.containsKey(hash)) {
+			requestedHashes.remove(hash);
+			return;
+		}
 		ClientTextureCache tc = this.textureCache;
-		if (tc == null) return;
+		if (tc == null) {
+			requestedHashes.remove(hash);
+			return;
+		}
 		try {
 			NativeImage img = NativeImage.read(new ByteArrayInputStream(pngBytes));
+			if (negativeCache.containsKey(hash)) {
+				img.close();
+				requestedHashes.remove(hash);
+				return;
+			}
 			tc.enqueueDecodedImage(hash, img);
 		} catch (Exception e) {
 			EndlessPaintingsMod.LOGGER.warn("Failed to decode client painting {}: {}", hash, e.getMessage());

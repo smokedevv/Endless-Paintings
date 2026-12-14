@@ -7,18 +7,27 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.ResultContainer;
+import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
 import ua.smokedev1.endlesspaintings.data.PaintingData;
+import ua.smokedev1.endlesspaintings.image.ImageValidatorAndEncoder;
+import ua.smokedev1.endlesspaintings.image.WorldImageStorage;
+import ua.smokedev1.endlesspaintings.item.PaintBucketItem;
 import ua.smokedev1.endlesspaintings.registry.ModBlocks;
 import ua.smokedev1.endlesspaintings.registry.ModDataComponents;
 import ua.smokedev1.endlesspaintings.registry.ModItems;
 import ua.smokedev1.endlesspaintings.registry.ModMenus;
 
+import java.util.Optional;
+
 /**
- * Copy Table Menu: Original Painting + Blank Canvas + Paint Can -> Copy Painting (Original stays intact!).
+ * Copy Table Menu: Original Painting + Blank Canvas + Paint Bucket -> Copy Painting (Original stays intact!).
+ * Deducts the exact number of painted pixels from the Paint Bucket when taking a copy.
  * Copies cannot be copied again.
  */
 public final class CopyTableMenu extends AbstractContainerMenu {
@@ -32,6 +41,10 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 	private static final int HOTBAR_END = 40;
 
 	private final ContainerLevelAccess access;
+	private final ContainerData costData = new SimpleContainerData(1);
+	private String cachedHash = "";
+	private int cachedHashCost = -1;
+
 	private final SimpleContainer inputContainer = new SimpleContainer(3) {
 		@Override
 		public void setChanged() {
@@ -48,9 +61,11 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 	public CopyTableMenu(int containerId, Inventory playerInventory, ContainerLevelAccess access) {
 		super(ModMenus.COPY_TABLE, containerId);
 		this.access = access;
+		this.costData.set(0, -1);
+		this.addDataSlots(this.costData);
 
 		// Slot 0: Original Custom Painting (non-copy only!)
-		this.addSlot(new Slot(inputContainer, SLOT_ORIGINAL, 26, 36) {
+		this.addSlot(new Slot(inputContainer, SLOT_ORIGINAL, 26, 30) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
 				if (!stack.is(ModItems.CUSTOM_PAINTING)) return false;
@@ -65,23 +80,28 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 		});
 
 		// Slot 1: Blank Canvas
-		this.addSlot(new Slot(inputContainer, SLOT_CANVAS, 56, 36) {
+		this.addSlot(new Slot(inputContainer, SLOT_CANVAS, 56, 30) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
 				return stack.is(ModItems.BLANK_CANVAS);
 			}
 		});
 
-		// Slot 2: Paint Can
-		this.addSlot(new Slot(inputContainer, SLOT_PAINT, 86, 36) {
+		// Slot 2: Paint Bucket (deducts exact painted pixel count per copy)
+		this.addSlot(new Slot(inputContainer, SLOT_PAINT, 86, 30) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
-				return stack.is(ModItems.PAINT_CAN);
+				return stack.is(ModItems.PAINT_BUCKET);
+			}
+
+			@Override
+			public int getMaxStackSize() {
+				return 1;
 			}
 		});
 
 		// Slot 3: Copy Result (take-only)
-		this.addSlot(new Slot(resultContainer, 0, 134, 36) {
+		this.addSlot(new Slot(resultContainer, 0, 134, 30) {
 			@Override
 			public boolean mayPlace(ItemStack stack) {
 				return false;
@@ -89,8 +109,18 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 
 			@Override
 			public void onTake(Player player, ItemStack stack) {
+				ItemStack original = inputContainer.getItem(SLOT_ORIGINAL);
+				PaintingData data = original.get(ModDataComponents.PAINTING_DATA);
+				int cost = Math.max(0, resolvePaintCost(data));
+
 				inputContainer.removeItem(SLOT_CANVAS, 1);
-				inputContainer.removeItem(SLOT_PAINT, 1);
+
+				ItemStack bucket = inputContainer.getItem(SLOT_PAINT);
+				if (bucket.is(ModItems.PAINT_BUCKET) && cost > 0
+						&& !player.hasInfiniteMaterials() && !PaintBucketItem.isInfinite(bucket)) {
+					PaintBucketItem.addPaint(bucket, -cost);
+				}
+
 				access.execute((level, pos) -> level.playSound(null, pos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.BLOCKS, 1.0F, 1.0F));
 				super.onTake(player, stack);
 				CopyTableMenu.this.slotsChanged(inputContainer);
@@ -109,21 +139,72 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 		}
 	}
 
+	private int resolvePaintCost(PaintingData data) {
+		if (data == null || !data.hasValidHash()) {
+			return -1;
+		}
+		if (data.paintedPixels() >= 0) {
+			return data.paintedPixels();
+		}
+		String hash = data.hash();
+		if (hash.equals(cachedHash) && cachedHashCost >= 0) {
+			return cachedHashCost;
+		}
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		if (storage != null) {
+			Optional<byte[]> raw = storage.readImage(hash);
+			if (raw.isPresent()) {
+				int counted = ImageValidatorAndEncoder.countPaintedPixels(raw.get());
+				cachedHash = hash;
+				cachedHashCost = counted;
+				return counted;
+			}
+		}
+		// Fallback when image isn't locally available (e.g. client prediction before DataSlot sync)
+		return data.effectivePixelWidth() * data.effectivePixelHeight();
+	}
+
+	public int getRequiredPaintCost() {
+		return this.costData.get(0);
+	}
+
+	public boolean hasPaintBucket() {
+		return inputContainer.getItem(SLOT_PAINT).is(ModItems.PAINT_BUCKET);
+	}
+
+	public boolean hasEnoughPaint() {
+		int cost = getRequiredPaintCost();
+		if (cost < 0) return false;
+		ItemStack bucket = inputContainer.getItem(SLOT_PAINT);
+		if (!bucket.is(ModItems.PAINT_BUCKET)) return false;
+		return PaintBucketItem.isInfinite(bucket) || PaintBucketItem.getPaint(bucket) >= cost;
+	}
+
 	@Override
 	public void slotsChanged(Container container) {
 		ItemStack original = inputContainer.getItem(SLOT_ORIGINAL);
 		ItemStack canvas = inputContainer.getItem(SLOT_CANVAS);
 		ItemStack paint = inputContainer.getItem(SLOT_PAINT);
 
-		if (original.is(ModItems.CUSTOM_PAINTING) && canvas.is(ModItems.BLANK_CANVAS) && paint.is(ModItems.PAINT_CAN)) {
+		if (original.is(ModItems.CUSTOM_PAINTING)) {
 			PaintingData data = original.get(ModDataComponents.PAINTING_DATA);
 			if (data != null && data.hasValidHash() && !data.copy()) {
-				ItemStack copyStack = new ItemStack(ModItems.CUSTOM_PAINTING, 1);
-				copyStack.set(ModDataComponents.PAINTING_DATA, data.asCopy());
-				resultContainer.setItem(0, copyStack);
+				int cost = Math.max(0, resolvePaintCost(data));
+				this.costData.set(0, cost);
+				if (canvas.is(ModItems.BLANK_CANVAS) && paint.is(ModItems.PAINT_BUCKET)) {
+					boolean hasEnough = PaintBucketItem.isInfinite(paint) || PaintBucketItem.getPaint(paint) >= cost;
+					if (hasEnough) {
+						ItemStack copyStack = new ItemStack(ModItems.CUSTOM_PAINTING, 1);
+						copyStack.set(ModDataComponents.PAINTING_DATA, data.asCopy());
+						resultContainer.setItem(0, copyStack);
+						return;
+					}
+				}
+				resultContainer.setItem(0, ItemStack.EMPTY);
 				return;
 			}
 		}
+		this.costData.set(0, -1);
 		resultContainer.setItem(0, ItemStack.EMPTY);
 	}
 
@@ -156,7 +237,7 @@ public final class CopyTableMenu extends AbstractContainerMenu {
 				if (!this.moveItemStackTo(stack, SLOT_ORIGINAL, SLOT_ORIGINAL + 1, false)) return ItemStack.EMPTY;
 			} else if (stack.is(ModItems.BLANK_CANVAS)) {
 				if (!this.moveItemStackTo(stack, SLOT_CANVAS, SLOT_CANVAS + 1, false)) return ItemStack.EMPTY;
-			} else if (stack.is(ModItems.PAINT_CAN)) {
+			} else if (stack.is(ModItems.PAINT_BUCKET)) {
 				if (!this.moveItemStackTo(stack, SLOT_PAINT, SLOT_PAINT + 1, false)) return ItemStack.EMPTY;
 			} else if (index < INV_END) {
 				if (!this.moveItemStackTo(stack, HOTBAR_START, HOTBAR_END, false)) return ItemStack.EMPTY;

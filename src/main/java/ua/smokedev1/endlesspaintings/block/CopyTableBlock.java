@@ -22,6 +22,14 @@ import ua.smokedev1.endlesspaintings.menu.CopyTableMenu;
 public final class CopyTableBlock extends HorizontalDirectionalBlock {
 	public static final MapCodec<CopyTableBlock> CODEC = simpleCodec(CopyTableBlock::new);
 	private static final Component TITLE = Component.translatable("container.endless_paintings.copy_table");
+	private static final net.minecraft.world.phys.shapes.VoxelShape SHAPE = net.minecraft.world.phys.shapes.Shapes.or(
+			Block.box(0.0, 12.0, 0.0, 16.0, 15.0, 16.0),
+			Block.box(1.0, 3.0, 1.0, 15.0, 12.0, 15.0),
+			Block.box(0.5, 0.0, 0.5, 3.5, 12.0, 3.5),
+			Block.box(12.5, 0.0, 0.5, 15.5, 12.0, 3.5),
+			Block.box(0.5, 0.0, 12.5, 3.5, 12.0, 15.5),
+			Block.box(12.5, 0.0, 12.5, 15.5, 12.0, 15.5)
+	);
 
 	public CopyTableBlock(Properties properties) {
 		super(properties);
@@ -41,6 +49,11 @@ public final class CopyTableBlock extends HorizontalDirectionalBlock {
 	@Override
 	public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
 		return this.defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+	}
+
+	@Override
+	protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, net.minecraft.world.level.BlockGetter level, BlockPos pos, net.minecraft.world.phys.shapes.CollisionContext context) {
+		return SHAPE;
 	}
 
 	@Override

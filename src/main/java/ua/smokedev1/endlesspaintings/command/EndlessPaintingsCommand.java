@@ -242,6 +242,7 @@ public final class EndlessPaintingsCommand {
 		try {
 			ServerConfig reloaded = ServerConfig.loadStrict(EndlessPaintingsMod.getServerConfigPath());
 			EndlessPaintingsMod.setServerConfig(reloaded);
+			ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastServerConfig(source.getServer());
 			source.sendSuccess(() -> Component.literal("Endless Paintings server config reloaded."), true);
 			return 1;
 		} catch (Exception e) {

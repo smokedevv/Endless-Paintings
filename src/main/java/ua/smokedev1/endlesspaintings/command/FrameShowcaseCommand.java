@@ -50,7 +50,7 @@ public final class FrameShowcaseCommand {
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("ep_showcase")
-				.requires(src -> src.hasPermission(2))
+				.requires(src -> src.hasPermission(EndlessPaintingsMod.getServerConfig().adminPermissionLevel()))
 				.executes(ctx -> {
 					ServerPlayer player = ctx.getSource().getPlayerOrException();
 					buildGallery(player.serverLevel(), player);
@@ -89,9 +89,9 @@ public final class FrameShowcaseCommand {
 				storeTestImage(storage, "busy", player)
 		};
 
-		// 1. Floating clean gallery floor (x: -4..54, z: -10..12, y: 100) + marker at (0, 99, 0)
+		// 1. Floating clean gallery floor (x: -4..84, z: -10..12, y: 100) + marker at (0, 99, 0)
 		level.setBlock(MARKER_POS, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
-		for (int x = -4; x <= 54; x++) {
+		for (int x = -4; x <= 84; x++) {
 			for (int z = -10; z <= 12; z++) {
 				level.setBlock(new BlockPos(x, 100, z), Blocks.SMOOTH_STONE.defaultBlockState(), 3);
 				for (int y = 101; y <= 112; y++) {
@@ -100,17 +100,29 @@ public final class FrameShowcaseCommand {
 			}
 		}
 
-		// 2. Main Gallery Wall at z = -8 (facing SOUTH), height y = 101..110, x = -2..52 (fits all 10 material styles!)
-		for (int x = -2; x <= 52; x++) {
+		// 2. Main Gallery Wall at z = -8 (facing SOUTH), height y = 101..110, x = -2..82 (fits all 16 material styles!)
+		for (int x = -2; x <= 82; x++) {
 			for (int y = 101; y <= 110; y++) {
 				level.setBlock(new BlockPos(x, y, -8), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
 			}
 		}
-		// 90-degree East Corner Wall at x = 52, z = -8..10 (facing WEST)
+		// 90-degree East Corner Wall at x = 82, z = -8..10 (facing WEST)
 		for (int z = -8; z <= 10; z++) {
 			for (int y = 101; y <= 108; y++) {
-				level.setBlock(new BlockPos(52, y, z), Blocks.STONE_BRICKS.defaultBlockState(), 3);
+				level.setBlock(new BlockPos(82, y, z), Blocks.STONE_BRICKS.defaultBlockState(), 3);
 			}
+		}
+		// Velvet Rope Stanchions along the museum walkway (z = -5): posts every 3 blocks with stretched ropes,
+		// leaving an open entrance between x = 15 and x = 24
+		java.util.List<BlockPos> posts = new java.util.ArrayList<>();
+		for (int x = 0; x <= 78; x += 3) {
+			if (x > 15 && x < 24) continue;
+			BlockPos p = new BlockPos(x, 101, -5);
+			level.setBlock(p, ModBlocks.VELVET_STANCHION.defaultBlockState(), 3);
+			posts.add(p);
+		}
+		for (int i = 0; i + 1 < posts.size(); i++) {
+			ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.connectPair(level, posts.get(i), posts.get(i + 1));
 		}
 		// Double-sided partition wall at x = 14..22, z = 6 (paintings on NORTH and SOUTH faces!)
 		for (int x = 14; x <= 22; x++) {
@@ -119,11 +131,11 @@ public final class FrameShowcaseCommand {
 			}
 		}
 		// Warm torches along gallery for day/night/torch lighting test
-		for (int x = 0; x <= 50; x += 6) {
+		for (int x = 0; x <= 80; x += 7) {
 			level.setBlock(new BlockPos(x, 109, -7), Blocks.WALL_TORCH.defaultBlockState().setValue(WallTorchBlock.FACING, Direction.SOUTH), 3);
 		}
 
-		// 3. Place ALL 8 material styles on Main Wall: 4x4 LARGE (top), 2x2 MEDIUM (mid-left), 1x1 SMALL (low-right)
+		// 3. Place ALL 16 material styles on Main Wall: 4x4 LARGE (top), 2x2 MEDIUM (mid-left), 1x1 SMALL (low-right)
 		var materials = FrameStyle.materialStyles();
 		for (int i = 0; i < materials.size(); i++) {
 			FrameStyle style = materials.get(i);
@@ -141,29 +153,32 @@ public final class FrameShowcaseCommand {
 		}
 
 		// 4. East 90-degree Corner Wall: FRAMELESS 2x2 seamless edge-to-edge mural (four 1x1 panels touching!)
-		spawnPainting(level, new BlockPos(51, 103, -4), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
-		spawnPainting(level, new BlockPos(51, 103, -3), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
-		spawnPainting(level, new BlockPos(51, 102, -4), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
-		spawnPainting(level, new BlockPos(51, 102, -3), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
+		spawnPainting(level, new BlockPos(81, 103, -4), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
+		spawnPainting(level, new BlockPos(81, 103, -3), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
+		spawnPainting(level, new BlockPos(81, 102, -4), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
+		spawnPainting(level, new BlockPos(81, 102, -3), Direction.WEST, 1, 1, FrameStyle.FRAMELESS, hashes[0], player);
 		// Plus 3x2 Gold & 4x3 Copper on East Wall
-		spawnPainting(level, new BlockPos(51, 102, 1), Direction.WEST, 3, 2, FrameStyle.GOLD, hashes[1], player);
-		spawnPainting(level, new BlockPos(51, 102, 6), Direction.WEST, 4, 3, FrameStyle.COPPER, hashes[3], player);
+		spawnPainting(level, new BlockPos(81, 102, 1), Direction.WEST, 3, 2, FrameStyle.GOLD, hashes[1], player);
+		spawnPainting(level, new BlockPos(81, 102, 6), Direction.WEST, 4, 3, FrameStyle.COPPER, hashes[3], player);
 		// Bare vanilla painting for direct comparison
-		Painting.create(level, new BlockPos(51, 105, -1), Direction.WEST).ifPresent(level::addFreshEntity);
+		Painting.create(level, new BlockPos(81, 105, -1), Direction.WEST).ifPresent(level::addFreshEntity);
 
 		// 5. Both sides of partition wall (NORTH and SOUTH faces)
-		spawnPainting(level, new BlockPos(17, 102, 5), Direction.NORTH, 2, 2, FrameStyle.SOUL_FIRE, hashes[1], player);
-		spawnPainting(level, new BlockPos(17, 102, 7), Direction.SOUTH, 2, 2, FrameStyle.CRIMSON, hashes[2], player);
+		spawnPainting(level, new BlockPos(17, 102, 5), Direction.NORTH, 2, 2, FrameStyle.FESTIVE_GARLAND, hashes[1], player);
+		spawnPainting(level, new BlockPos(17, 102, 7), Direction.SOUTH, 2, 2, FrameStyle.FROST_ICE, hashes[1], player);
 
 		// 6. Easel Atelier station + hotbar items
 		level.setBlock(new BlockPos(18, 101, 0), ModBlocks.EASEL.defaultBlockState(), 3);
 		player.setGameMode(GameType.CREATIVE);
 		player.getInventory().setItem(0, new ItemStack(ModItems.BLANK_CANVAS, 16));
-		player.getInventory().setItem(1, new ItemStack(ModItems.PAINT_BUCKET, 1));
-		player.getInventory().setItem(2, new ItemStack(ModItems.SOUL_FIRE_FRAME, 1));
-		player.getInventory().setItem(3, new ItemStack(ModItems.CRIMSON_FRAME, 1));
-		player.getInventory().setItem(4, new ItemStack(ModItems.GOLD_FRAME, 1));
-		player.getInventory().setItem(5, new ItemStack(Items.SHEARS, 1));
+		player.getInventory().setItem(1, new ItemStack(ModItems.EASEL_PAINT, 1));
+		player.getInventory().setItem(2, new ItemStack(ModItems.ARTIST_ALBUM, 1));
+		player.getInventory().setItem(3, new ItemStack(ModItems.VELVET_STANCHION, 16));
+		player.getInventory().setItem(4, new ItemStack(ModItems.FESTIVE_GARLAND_FRAME, 1));
+		player.getInventory().setItem(5, new ItemStack(ModItems.FROST_ICE_FRAME, 1));
+		player.getInventory().setItem(6, new ItemStack(ModItems.END_CHORUS_FRAME, 1));
+		player.getInventory().setItem(7, new ItemStack(ModItems.SCULK_FRAME, 1));
+		player.getInventory().setItem(8, new ItemStack(Items.SHEARS, 1));
 
 		// Teleport player directly facing the Main Gallery Wall
 		player.teleportTo(level, 18.5, 101.0, 2.5, 180.0F, 0.0F);

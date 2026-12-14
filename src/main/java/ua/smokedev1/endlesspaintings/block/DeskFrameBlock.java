@@ -99,6 +99,9 @@ public final class DeskFrameBlock extends BaseEntityBlock {
 			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		}
 		if (stack.is(ModItems.CUSTOM_PAINTING) && be.getPainting().isEmpty()) {
+			if (!player.mayBuild() || !level.mayInteract(player, pos)) {
+				return ItemInteractionResult.FAIL;
+			}
 			PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
 			if (data != null && data.hasValidHash() && data.widthBlocks() == 1 && data.heightBlocks() == 1) {
 				if (!level.isClientSide) {
@@ -117,6 +120,9 @@ public final class DeskFrameBlock extends BaseEntityBlock {
 	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
 		if (level.getBlockEntity(pos) instanceof DeskFrameBlockEntity be && !be.getPainting().isEmpty()) {
+			if (!player.mayBuild() || !level.mayInteract(player, pos)) {
+				return InteractionResult.FAIL;
+			}
 			if (!level.isClientSide) {
 				ItemStack removed = be.removePainting();
 				if (!player.getInventory().add(removed)) {

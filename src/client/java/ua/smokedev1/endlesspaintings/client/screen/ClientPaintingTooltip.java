@@ -64,6 +64,10 @@ public final class ClientPaintingTooltip implements ClientTooltipComponent {
 		ClientImageManager.ResolvedTexture resolved = EndlessPaintingsClient.getImageManager().resolveForRender(data.hash());
 		int tw = resolved.width() > 0 ? resolved.width() : 32;
 		int th = resolved.height() > 0 ? resolved.height() : 32;
-		g.blit(resolved.location(), fx + FRAME_PAD, fy + FRAME_PAD, imgW, imgH, 0.0f, 0.0f, tw, th, tw, th);
+		float u0 = data.cropU0() * tw;
+		float v0 = data.cropV0() * th;
+		int rw = Math.max(1, Math.round((data.cropU1() - data.cropU0()) * tw));
+		int rh = Math.max(1, Math.round((data.cropV1() - data.cropV0()) * th));
+		g.blit(resolved.location(), fx + FRAME_PAD, fy + FRAME_PAD, imgW, imgH, u0, v0, rw, rh, tw, th);
 	}
 }

@@ -124,13 +124,16 @@ public final class CustomPaintingItem extends Item {
 						.append(Component.literal(data.authorName()).withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xE8D8BE)));
 			}
 			if (data.createdAtEpochSec() > 0L) {
-				String dateStr = java.time.Instant.ofEpochSecond(data.createdAtEpochSec())
-						.atZone(java.time.ZoneId.systemDefault())
-						.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
-				if (!data.authorName().isEmpty()) {
-					metaLine.append(Component.literal("  •  ").withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0x6B6056)));
+				try {
+					String dateStr = java.time.Instant.ofEpochSecond(data.createdAtEpochSec())
+							.atZone(java.time.ZoneId.systemDefault())
+							.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+					if (!data.authorName().isEmpty()) {
+						metaLine.append(Component.literal("  •  ").withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0x6B6056)));
+					}
+					metaLine.append(Component.literal(dateStr).withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0x9A8F82)));
+				} catch (java.time.DateTimeException ignored) {
 				}
-				metaLine.append(Component.literal(dateStr).withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0x9A8F82)));
 			}
 			tooltipComponents.add(metaLine);
 		}
@@ -141,7 +144,7 @@ public final class CustomPaintingItem extends Item {
 				.append(Component.literal(" "))
 				.append(Component.literal(
 						data.widthBlocks() + "×" + data.heightBlocks()
-								+ " (" + (data.widthBlocks() * 32) + "×" + (data.heightBlocks() * 32) + ")"
+								+ " (" + data.effectivePixelWidth() + "×" + data.effectivePixelHeight() + ")"
 				).withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0xB0A496)));
 		sizeLine.append(Component.literal("  •  ").withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(0x6B6056)))
 				.append(icon(ICON_FRAME))

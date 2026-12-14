@@ -64,6 +64,9 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	private PaintingSize draftSize = PaintingSize.S2X2;
 	private byte[] draftPngBytes = new byte[0];
 	private @Nullable UUID activeDraftId;
+	private long inputGeneration = 0L;
+	private int sessionSpentPaint = 0;
+	private int initialInputPaintedPixels = 0;
 
 	// Paint fuel synced from the Paint Bucket currently sitting in SLOT_PAINT
 	private final net.minecraft.world.inventory.ContainerData paintData = new net.minecraft.world.inventory.ContainerData() {
@@ -208,22 +211,70 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		return ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(base.items.get(SLOT_PAINT));
 	}
 
+	public int getMaxPaintLevel() {
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT;
+		ItemStack bucket = base.items.get(SLOT_PAINT);
+		return bucket.is(ModItems.PAINT_BUCKET)
+				? ua.smokedev1.endlesspaintings.item.PaintBucketItem.getMaxPaint(bucket)
+				: ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT;
+	}
+
+	public boolean isInfiniteBucket() {
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return false;
+		ItemStack bucket = base.items.get(SLOT_PAINT);
+		return bucket.is(ModItems.PAINT_BUCKET) && ua.smokedev1.endlesspaintings.item.PaintBucketItem.isInfinite(bucket);
+	}
+
 	public net.minecraft.world.inventory.ContainerData getPaintData() {
 		EaselBlockEntity base = resolveLower();
 		return base != null ? base.paintData : this.paintData;
 	}
 
-	public void adjustPaint(int delta) {
+	public int adjustPaint(int delta) {
 		EaselBlockEntity base = resolveLower();
-		if (base == null || delta == 0) return;
+		if (base == null || delta == 0) return 0;
 		ItemStack bucket = base.items.get(SLOT_PAINT);
-		if (!bucket.is(ModItems.PAINT_BUCKET)) return;
+		if (!bucket.is(ModItems.PAINT_BUCKET)) return 0;
+		if (ua.smokedev1.endlesspaintings.item.PaintBucketItem.isInfinite(bucket)) return 0;
 		int cur = ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(bucket);
-		int next = net.minecraft.util.Mth.clamp(cur + delta, 0, ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT);
-		if (next != cur) {
+		int cap = ua.smokedev1.endlesspaintings.item.PaintBucketItem.getMaxPaint(bucket);
+		int next = net.minecraft.util.Mth.clamp(cur + delta, 0, cap);
+		int applied = next - cur;
+		if (applied != 0) {
 			ua.smokedev1.endlesspaintings.item.PaintBucketItem.setPaint(bucket, next);
 			base.markDirtyAndSync();
 		}
+		return applied;
+	}
+
+	public long getInputGeneration() {
+		EaselBlockEntity base = resolveLower();
+		return base != null ? base.inputGeneration : this.inputGeneration;
+	}
+
+	public int getSessionSpentPaint() {
+		EaselBlockEntity base = resolveLower();
+		return base != null ? base.sessionSpentPaint : this.sessionSpentPaint;
+	}
+
+	public void setSessionSpentPaint(int amount) {
+		EaselBlockEntity base = resolveLower();
+		if (base == null) return;
+		base.sessionSpentPaint = Math.max(0, Math.min(1_000_000, amount));
+	}
+
+	public void resetSessionSpentPaint() {
+		EaselBlockEntity base = resolveLower();
+		if (base != null) {
+			base.sessionSpentPaint = 0;
+		}
+	}
+
+	public int getInitialInputPaintedPixels() {
+		EaselBlockEntity base = resolveLower();
+		return base != null ? base.initialInputPaintedPixels : this.initialInputPaintedPixels;
 	}
 
 	// --- Live WIP Draft ---
@@ -259,7 +310,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	 * Marks the canvas in SLOT_INPUT as an Unfinished Painting tied to a single reusable Draft UUID.
 	 * Zero files are written to WorldImageStorage while painting; the single draft file is flushed only when taken out.
 	 */
-	public void ensureUnfinishedInputItem(PaintingSize size, UUID authorUuid, String authorName) {
+	public void ensureUnfinishedInputItem(PaintingSize size, UUID authorUuid, String authorName, int pixelWidth, int pixelHeight, int paintedPixels) {
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return;
 		ItemStack input = base.items.get(SLOT_INPUT);
@@ -271,10 +322,19 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			base.activeDraftId = existing != null ? existing : UUID.randomUUID();
 		}
 		PaintingSize safeSize = size != null ? size : PaintingSize.S2X2;
+		PaintingData prevData = input.get(ModDataComponents.PAINTING_DATA);
+		ua.smokedev1.endlesspaintings.data.FrameStyle preservedFrame = (prevData != null)
+				? prevData.frameStyle()
+				: ua.smokedev1.endlesspaintings.data.FrameStyle.FRAMELESS;
+		int safePainted = paintedPixels >= 0 ? paintedPixels : PaintingData.UNKNOWN_PAINTED_PIXELS;
 		PaintingData wipData = PaintingData.sanitized(
 				"", safeSize.width(), safeSize.height(),
 				ua.smokedev1.endlesspaintings.data.FitMode.CONTAIN,
-				"", authorUuid, authorName
+				"", authorUuid, authorName,
+				0.0F, 0.0F, 1.0F, 1.0F,
+				preservedFrame,
+				0L, false,
+				pixelWidth, pixelHeight, safePainted
 		);
 		ItemStack unfinished = new ItemStack(ModItems.UNFINISHED_PAINTING, 1);
 		unfinished.set(ModDataComponents.PAINTING_DATA, wipData);
@@ -308,6 +368,9 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		items.set(SLOT_OUTPUT, painted);
 		this.draftPngBytes = new byte[0];
 		this.activeDraftId = null;
+		this.sessionSpentPaint = 0;
+		this.initialInputPaintedPixels = 0;
+		this.inputGeneration++;
 		if (finishedDraftId != null) {
 			ua.smokedev1.endlesspaintings.network.ModNetworking.deleteDraftAsync(finishedDraftId);
 		}
@@ -412,7 +475,13 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		if (isUpperHalf()) return ItemStack.EMPTY;
 		ItemStack result = ContainerHelper.removeItem(items, slot, amount);
 		if (!result.isEmpty()) {
-			clearDraftIfInputEmpty();
+			if (slot == SLOT_INPUT) {
+				this.inputGeneration++;
+				this.sessionSpentPaint = 0;
+				clearDraftIfInputEmpty();
+			} else if (slot == SLOT_PAINT) {
+				this.sessionSpentPaint = 0;
+			}
 			markDirtyAndSync();
 		}
 		return result;
@@ -423,7 +492,13 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		if (isUpperHalf()) return ItemStack.EMPTY;
 		ItemStack removed = ContainerHelper.takeItem(items, slot);
 		if (!removed.isEmpty()) {
-			clearDraftIfInputEmpty();
+			if (slot == SLOT_INPUT) {
+				this.inputGeneration++;
+				this.sessionSpentPaint = 0;
+				clearDraftIfInputEmpty();
+			} else if (slot == SLOT_PAINT) {
+				this.sessionSpentPaint = 0;
+			}
 			markDirtyAndSync();
 		}
 		return removed;
@@ -433,6 +508,25 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	public void setItem(int slot, ItemStack stack) {
 		if (isUpperHalf()) return;
 		if (slot < 0 || slot >= items.size()) return;
+
+		if (slot == SLOT_INPUT) {
+			UUID incomingDraftId = stack.get(ModDataComponents.DRAFT_ID);
+			boolean sameDraft = this.activeDraftId != null && this.activeDraftId.equals(incomingDraftId);
+			if (!sameDraft) {
+				flushAndResetCurrentDraft(false);
+			}
+			this.inputGeneration++;
+			this.sessionSpentPaint = 0;
+			if (stack.is(ModItems.UNFINISHED_PAINTING) || stack.is(ModItems.CUSTOM_PAINTING)) {
+				PaintingData pd = stack.get(ModDataComponents.PAINTING_DATA);
+				this.initialInputPaintedPixels = (pd != null && pd.paintedPixels() >= 0) ? pd.paintedPixels() : 0;
+			} else {
+				this.initialInputPaintedPixels = 0;
+			}
+		} else if (slot == SLOT_PAINT) {
+			this.sessionSpentPaint = 0;
+		}
+
 		items.set(slot, stack);
 		if (stack.getCount() > getMaxStackSize()) {
 			stack.setCount(getMaxStackSize());
@@ -441,26 +535,30 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			if ((stack.is(ModItems.UNFINISHED_PAINTING) || stack.is(ModItems.CUSTOM_PAINTING))
 					&& this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
 				this.activeDraftId = stack.get(ModDataComponents.DRAFT_ID);
-				ua.smokedev1.endlesspaintings.network.ModNetworking.loadUnfinishedDraftIntoEasel(this.level.getServer(), this, stack);
-			} else {
-				clearDraftIfInputEmpty();
+				ua.smokedev1.endlesspaintings.network.ModNetworking.loadUnfinishedDraftIntoEasel(
+						this.level.getServer(), this, stack, this.inputGeneration);
+			} else if (this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
+				ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastDraftPrivacyAware(this.level.getServer(), this);
 			}
 		}
 		markDirtyAndSync();
 	}
 
+	private void flushAndResetCurrentDraft(boolean broadcast) {
+		if (this.draftPngBytes.length > 0 && this.activeDraftId != null && this.level != null && !this.level.isClientSide) {
+			ua.smokedev1.endlesspaintings.network.ModNetworking.saveDraftToDiskAsync(this.activeDraftId, this.draftPngBytes.clone());
+		}
+		boolean hadDraft = this.draftPngBytes.length > 0;
+		this.draftPngBytes = new byte[0];
+		this.activeDraftId = null;
+		if (broadcast && hadDraft && this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
+			ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastDraftPrivacyAware(this.level.getServer(), this);
+		}
+	}
+
 	private void clearDraftIfInputEmpty() {
 		if (items.get(SLOT_INPUT).isEmpty()) {
-			if (this.draftPngBytes.length > 0 && this.activeDraftId != null && this.level != null && !this.level.isClientSide) {
-				// Flush the single WIP draft file ONLY when the player takes the Unfinished Painting out!
-				ua.smokedev1.endlesspaintings.network.ModNetworking.saveDraftToDiskAsync(this.activeDraftId, this.draftPngBytes.clone());
-			}
-			boolean hadDraft = this.draftPngBytes.length > 0;
-			this.draftPngBytes = new byte[0];
-			this.activeDraftId = null;
-			if (hadDraft && this.level != null && !this.level.isClientSide && this.level.getServer() != null) {
-				ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastDraftPrivacyAware(this.level.getServer(), this);
-			}
+			flushAndResetCurrentDraft(true);
 		}
 	}
 
@@ -474,7 +572,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 
 	@Override
 	public boolean stillValid(Player player) {
-		if (this.isRemoved() || this.level == null) {
+		if (this.isRemoved() || this.level == null || player.level() != this.level) {
 			return false;
 		}
 		if (this.level.getBlockEntity(this.worldPosition) != this) {

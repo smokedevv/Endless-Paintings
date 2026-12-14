@@ -36,9 +36,11 @@ public final class ImageTransferManager {
 	public static final int MAX_ACTIVE_PER_PLAYER = 2;
 	public static final int MAX_GLOBAL_ACTIVE = 16;
 	public static final int MAX_GLOBAL_QUEUE = 64;
+	public static final int MAX_QUEUE_PER_PLAYER = 8;
 	public static final int GLOBAL_CHUNKS_PER_TICK = 16;
 	public static final int PLAYER_CHUNKS_PER_TICK = 2;
 	public static final long SILENT_CLIENT_TIMEOUT_MS = 10_000L;
+	public static final long MAX_TOTAL_TRANSFER_MS = 60_000L;
 	public static final int MAX_REQUESTS_PER_SEC = 10;
 
 	public record TransferKey(UUID playerUuid, String hash) {
@@ -49,6 +51,7 @@ public final class ImageTransferManager {
 		final String hash;
 		final byte[] imageBytes;
 		final int totalChunks;
+		final long startedAtMs;
 		int nextChunkToSend = 0;
 		int lastAckedChunk = -1;
 		long lastActivityMs;
@@ -58,6 +61,7 @@ public final class ImageTransferManager {
 			this.hash = hash;
 			this.imageBytes = imageBytes;
 			this.totalChunks = Math.max(1, (imageBytes.length + CHUNK_SIZE - 1) / CHUNK_SIZE);
+			this.startedAtMs = nowMs;
 			this.lastActivityMs = nowMs;
 		}
 
@@ -131,11 +135,19 @@ public final class ImageTransferManager {
 			return;
 		}
 
-		if (pendingQueue.size() >= MAX_GLOBAL_QUEUE) {
+		if (pendingQueue.size() >= MAX_GLOBAL_QUEUE || countQueuedForPlayer(playerUuid) >= MAX_QUEUE_PER_PLAYER) {
 			missingSender.accept(playerUuid, new ImageMissingPayload(hash, ImageMissingPayload.REASON_RATE_LIMITED));
 			return;
 		}
 		pendingQueue.addLast(key);
+	}
+
+	private int countQueuedForPlayer(UUID playerUuid) {
+		int c = 0;
+		for (TransferKey k : pendingQueue) {
+			if (k.playerUuid().equals(playerUuid)) c++;
+		}
+		return c;
 	}
 
 	public synchronized void onChunkAck(UUID playerUuid, String hash, int ackedChunkIndex) {
@@ -149,8 +161,8 @@ public final class ImageTransferManager {
 				int clamped = Math.min(ackedChunkIndex, t.totalChunks - 1);
 				if (clamped > t.lastAckedChunk) {
 					t.lastAckedChunk = clamped;
+					t.lastActivityMs = now;
 				}
-				t.lastActivityMs = now;
 				if (t.lastAckedChunk >= t.totalChunks - 1) {
 					activeTransfers.remove(i);
 					promoteFromQueue(now);
@@ -163,11 +175,11 @@ public final class ImageTransferManager {
 	public synchronized void tick() {
 		long now = clockMs.getAsLong();
 
-		// 1. Evict silent / stalled transfers (T-15b)
+		// 1. Evict silent / stalled / overly-long transfers (T-15b)
 		Iterator<ActiveTransfer> it = activeTransfers.iterator();
 		while (it.hasNext()) {
 			ActiveTransfer t = it.next();
-			if ((now - t.lastActivityMs) > SILENT_CLIENT_TIMEOUT_MS) {
+			if ((now - t.lastActivityMs) > SILENT_CLIENT_TIMEOUT_MS || (now - t.startedAtMs) > MAX_TOTAL_TRANSFER_MS) {
 				it.remove();
 			}
 		}

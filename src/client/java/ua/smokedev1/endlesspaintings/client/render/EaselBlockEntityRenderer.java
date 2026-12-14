@@ -63,25 +63,36 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 
 		Direction facing = state.hasProperty(EaselBlock.FACING) ? state.getValue(EaselBlock.FACING) : Direction.NORTH;
 
-		float w = 0.56F;
-		float h = 0.56F;
+		float maxSpan = 0.50F;
+		float aspect = 1.0F;
 		PaintingData data = null;
 		if (isPainted && canSeeArt) {
 			data = displayed.get(ModDataComponents.PAINTING_DATA);
 			if (data != null) {
-				w = easelWidthForBlocks(data.widthBlocks());
-				h = easelHeightForBlocks(data.heightBlocks());
+				maxSpan = easelMaxSpanForBlocks(Math.max(data.widthBlocks(), data.heightBlocks()));
+				aspect = (float) Math.max(1, data.widthBlocks()) / (float) Math.max(1, data.heightBlocks());
 			}
 		} else if (draft != null) {
-			w = easelWidthForBlocks(draft.size().width());
-			h = easelHeightForBlocks(draft.size().height());
+			maxSpan = easelMaxSpanForBlocks(Math.max(draft.size().width(), draft.size().height()));
+			if (draft.width() > 0 && draft.height() > 0) {
+				aspect = (float) draft.width() / (float) draft.height();
+			} else {
+				aspect = (float) Math.max(1, draft.size().width()) / (float) Math.max(1, draft.size().height());
+			}
 		} else if (displayed.is(ModItems.UNFINISHED_PAINTING)) {
 			PaintingData wip = displayed.get(ModDataComponents.PAINTING_DATA);
 			if (wip != null) {
-				w = easelWidthForBlocks(wip.widthBlocks());
-				h = easelHeightForBlocks(wip.heightBlocks());
+				maxSpan = easelMaxSpanForBlocks(Math.max(wip.widthBlocks(), wip.heightBlocks()));
+				aspect = (float) Math.max(1, wip.widthBlocks()) / (float) Math.max(1, wip.heightBlocks());
 			}
 		}
+
+		aspect = Math.max(0.25F, Math.min(4.0F, aspect));
+		float maxInner = Math.max(0.16F, maxSpan - FRAME_BORDER * 2.0F);
+		float innerWCalc = aspect >= 1.0F ? maxInner : maxInner * aspect;
+		float innerHCalc = aspect >= 1.0F ? maxInner / aspect : maxInner;
+		float w = innerWCalc + FRAME_BORDER * 2.0F;
+		float h = innerHCalc + FRAME_BORDER * 2.0F;
 
 		int light = be.getLevel() != null
 				? LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().above())
@@ -199,21 +210,12 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		v(pose, vc, halfW, halfH, zBack, 0.0F, 0.0F, 1, 0, 0, light);
 	}
 
-	private static float easelWidthForBlocks(int blocks) {
-		return switch (blocks) {
+	private static float easelMaxSpanForBlocks(int maxBlocks) {
+		return switch (maxBlocks) {
 			case 1 -> 0.50F;
 			case 2 -> 0.78F;
-			case 3 -> 1.04F;
-			default -> 1.28F;
-		};
-	}
-
-	private static float easelHeightForBlocks(int blocks) {
-		return switch (blocks) {
-			case 1 -> 0.50F;
-			case 2 -> 0.76F;
 			case 3 -> 1.00F;
-			default -> 1.18F;
+			default -> 1.16F;
 		};
 	}
 

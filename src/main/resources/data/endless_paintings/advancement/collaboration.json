@@ -1,7 +1,7 @@
 {
   "parent": "endless_paintings:first_masterpiece",
   "display": {
-    "icon": { "id": "endless_paintings:paint_can" },
+    "icon": { "id": "endless_paintings:paint_bucket" },
     "title": { "translate": "advancement.endless_paintings.collaboration.title" },
     "description": { "translate": "advancement.endless_paintings.collaboration.desc" },
     "frame": "challenge",

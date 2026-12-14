@@ -1,0 +1,45 @@
+{
+  "parent": "endless_paintings:gold_frame",
+  "display": {
+    "icon": { "id": "endless_paintings:end_chorus_frame" },
+    "title": { "translate": "advancement.endless_paintings.around_the_world_frames.title" },
+    "description": { "translate": "advancement.endless_paintings.around_the_world_frames.desc" },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "has_nether": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": ["endless_paintings:crimson_frame", "endless_paintings:soul_fire_frame"] }
+        ]
+      }
+    },
+    "has_end": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": ["endless_paintings:end_chorus_frame", "endless_paintings:end_crystal_frame"] }
+        ]
+      }
+    },
+    "has_ocean": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": ["endless_paintings:prismarine_frame"] }
+        ]
+      }
+    },
+    "has_holiday": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": ["endless_paintings:festive_garland_frame", "endless_paintings:frost_ice_frame"] }
+        ]
+      }
+    }
+  }
+}

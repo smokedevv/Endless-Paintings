@@ -2,68 +2,115 @@ package ua.smokedev1.endlesspaintings.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.reflect.TypeToken;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.resources.language.I18n;
 import ua.smokedev1.endlesspaintings.EndlessPaintingsMod;
+import ua.smokedev1.endlesspaintings.data.PaintingData;
+import ua.smokedev1.endlesspaintings.data.PaletteData;
 
 import java.io.Reader;
 import java.io.Writer;
-import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Client-side persistence for 4 customizable 16-color palettes (config/endless_paintings-palettes.json).
- * Right-click any swatch in EaselScreen to save the active color into that slot.
+ * Client-side persistence for user-defined named color palettes (config/endless_paintings-palettes.json).
+ * No hardcoded preset palettes — every palette belongs to the player, has a custom name, up to 48 swatches,
+ * and can be exported to / imported from an Artist's Palette item.
  */
 public final class ClientPaletteStorage {
-	public static final int PALETTE_COUNT = 4;
-	public static final int SWATCHES_PER_PALETTE = 16;
-	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final Type PALETTE_TYPE = new TypeToken<int[][]>() {}.getType();
+	public static final int MAX_PALETTES = 24;
+	public static final int MAX_SWATCHES = PaletteData.MAX_COLORS; // 48 (6 rows x 8 cols)
+	public static final int EMPTY_SWATCH = 0;
 
-	private static final int[][] DEFAULTS = {
-			// P1: Classic Artist
-			{
-					0xFF221A15, 0xFF5A4636, 0xFF8C633B, 0xFFC9A66B, 0xFFE8DFCE, 0xFFFBF8F1, 0xFF8A949E, 0xFF3E4A56,
-					0xFF9E2B25, 0xFFD95B38, 0xFFE3A72F, 0xFF5A8F43, 0xFF2D6B5E, 0xFF326799, 0xFF6B4C8C, 0xFFC76B8B
-			},
-			// P2: Pastel & Sky
-			{
-					0xFF4A3D4C, 0xFF8C7A8E, 0xFFD9C7D8, 0xFFFFF5F7, 0xFFFFB5C2, 0xFFFFD6A5, 0xFFFDFFB6, 0xFFCAFFBF,
-					0xFF9BF6FF, 0xFFA0C4FF, 0xFFBDB2FF, 0xFFFFC6FF, 0xFFE0A890, 0xFF98C1A9, 0xFF8FB8DE, 0xFFC8A2C8
-			},
-			// P3: Nether & Fantasy
-			{
-					0xFF140D14, 0xFF2E1A2B, 0xFF59253A, 0xFF8F2D3A, 0xFFD94E3B, 0xFFF29F3D, 0xFFFFE066, 0xFF2D1B4E,
-					0xFF5B3199, 0xFF9E5CE6, 0xFFD9A7FF, 0xFF1A4B4B, 0xFF2B8C82, 0xFF5CE6C8, 0xFF4A4E59, 0xFFB5BDC9
-			},
-			// P4: Monochrome & Warm Sepia
-			{
-					0xFF121010, 0xFF262220, 0xFF3E3835, 0xFF59524D, 0xFF78706A, 0xFF999089, 0xFFBDB4AC, 0xFFE6DDD5,
-					0xFF2B1B12, 0xFF4A2E1E, 0xFF6E472D, 0xFF946442, 0xFFBA865D, 0xFFD9AE84, 0xFFEDD2B2, 0xFFFBF3E8
+	public static final class NamedPalette {
+		public String name;
+		public int[] colors; // Fixed 48-slot array (0 = empty slot)
+
+		public NamedPalette(String name, int[] colors) {
+			this.name = PaintingData.sanitizeText(name, PaletteData.MAX_NAME_LENGTH);
+			this.colors = new int[MAX_SWATCHES];
+			if (colors != null) {
+				for (int i = 0; i < Math.min(MAX_SWATCHES, colors.length); i++) {
+					int c = colors[i];
+					this.colors[i] = (c == EMPTY_SWATCH) ? EMPTY_SWATCH : (0xFF000000 | (c & 0x00FFFFFF));
+				}
 			}
-	};
+		}
 
-	private static int[][] cached;
+		public PaletteData toPaletteData() {
+			List<Integer> nonEmpty = new ArrayList<>();
+			for (int c : colors) {
+				if (c != EMPTY_SWATCH) {
+					nonEmpty.add(0xFF000000 | (c & 0x00FFFFFF));
+				}
+			}
+			return PaletteData.sanitized(name, nonEmpty);
+		}
+	}
+
+	private static final class StoredFile {
+		int version = 3;
+		List<StoredEntry> palettes = new ArrayList<>();
+	}
+
+	private static final class StoredEntry {
+		String name;
+		int[] colors;
+	}
+
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static List<NamedPalette> cached;
 
 	private ClientPaletteStorage() {
 	}
 
-	public static synchronized int[][] load() {
+	private static String defaultPaletteName(int number) {
+		try {
+			return I18n.get("gui.endless_paintings.palette_default_name", number);
+		} catch (Throwable ignored) {
+			return "Palette " + number;
+		}
+	}
+
+	public static synchronized List<NamedPalette> load() {
 		if (cached != null) return cached;
-		int[][] out = copyDefaults();
+		List<NamedPalette> list = new ArrayList<>();
 		Path path = getPath();
 		if (Files.isRegularFile(path)) {
 			try (Reader r = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-				int[][] parsed = GSON.fromJson(r, PALETTE_TYPE);
-				if (parsed != null) {
-					for (int p = 0; p < Math.min(PALETTE_COUNT, parsed.length); p++) {
-						if (parsed[p] != null) {
-							for (int s = 0; s < Math.min(SWATCHES_PER_PALETTE, parsed[p].length); s++) {
-								out[p][s] = 0xFF000000 | (parsed[p][s] & 0x00FFFFFF);
+				JsonElement root = JsonParser.parseReader(r);
+				if (root != null && root.isJsonObject()) {
+					JsonObject obj = root.getAsJsonObject();
+					int version = obj.has("version") ? obj.get("version").getAsInt() : 0;
+					if (version >= 3) {
+						StoredFile sf = GSON.fromJson(obj, StoredFile.class);
+						if (sf != null && sf.palettes != null) {
+							for (StoredEntry e : sf.palettes) {
+								if (e == null || list.size() >= MAX_PALETTES) continue;
+								String nm = (e.name == null || e.name.isBlank()) ? defaultPaletteName(list.size() + 1) : e.name;
+								list.add(new NamedPalette(nm, e.colors));
+							}
+						}
+					} else if (version == 2 && obj.has("palettes")) {
+						// Migrate only slot 0 ("My Colors") from v2, dropping old preset palettes
+						int[][] oldPals = GSON.fromJson(obj.get("palettes"), int[][].class);
+						if (oldPals != null && oldPals.length > 0 && oldPals[0] != null) {
+							boolean anyColor = false;
+							for (int c : oldPals[0]) {
+								if (c != EMPTY_SWATCH) {
+									anyColor = true;
+									break;
+								}
+							}
+							if (anyColor) {
+								list.add(new NamedPalette(defaultPaletteName(1), oldPals[0]));
 							}
 						}
 					}
@@ -72,37 +119,145 @@ public final class ClientPaletteStorage {
 				EndlessPaintingsMod.LOGGER.warn("Failed to load custom palettes: {}", e.getMessage());
 			}
 		}
-		cached = out;
+		if (list.isEmpty()) {
+			list.add(new NamedPalette(defaultPaletteName(1), null));
+		}
+		cached = list;
 		return cached;
 	}
 
-	public static synchronized void setSwatch(int paletteIdx, int swatchIdx, int argb) {
-		int[][] all = load();
-		if (paletteIdx < 0 || paletteIdx >= PALETTE_COUNT || swatchIdx < 0 || swatchIdx >= SWATCHES_PER_PALETTE) {
-			return;
+	public static synchronized NamedPalette get(int index) {
+		List<NamedPalette> all = load();
+		if (index < 0 || index >= all.size()) {
+			return all.get(0);
 		}
-		all[paletteIdx][swatchIdx] = 0xFF000000 | (argb & 0x00FFFFFF);
+		return all.get(index);
+	}
+
+	public static synchronized int count() {
+		return load().size();
+	}
+
+	public static synchronized int createPalette(String name, List<Integer> initialColors) {
+		List<NamedPalette> all = load();
+		if (all.size() >= MAX_PALETTES) {
+			return all.size() - 1;
+		}
+		String safeName = (name == null || name.isBlank()) ? defaultPaletteName(all.size() + 1) : name;
+		int[] arr = new int[MAX_SWATCHES];
+		if (initialColors != null) {
+			for (int i = 0; i < Math.min(MAX_SWATCHES, initialColors.size()); i++) {
+				Integer c = initialColors.get(i);
+				if (c != null && c != EMPTY_SWATCH) {
+					arr[i] = 0xFF000000 | (c & 0x00FFFFFF);
+				}
+			}
+		}
+		all.add(new NamedPalette(safeName, arr));
+		save(all);
+		return all.size() - 1;
+	}
+
+	public static synchronized int importPalette(PaletteData data) {
+		if (data == null || data.isEmpty()) {
+			return 0;
+		}
+		List<NamedPalette> all = load();
+		String name = data.name().isBlank() ? defaultPaletteName(all.size() + 1) : data.name();
+		// If the only existing palette is completely empty, populate it instead of leaving a blank one behind
+		if (all.size() == 1 && isAllEmpty(all.get(0).colors)) {
+			NamedPalette first = all.get(0);
+			first.name = PaintingData.sanitizeText(name, PaletteData.MAX_NAME_LENGTH);
+			java.util.Arrays.fill(first.colors, EMPTY_SWATCH);
+			for (int i = 0; i < Math.min(MAX_SWATCHES, data.colors().size()); i++) {
+				first.colors[i] = 0xFF000000 | (data.colors().get(i) & 0x00FFFFFF);
+			}
+			save(all);
+			return 0;
+		}
+		return createPalette(name, data.colors());
+	}
+
+	private static boolean isAllEmpty(int[] arr) {
+		for (int c : arr) {
+			if (c != EMPTY_SWATCH) return false;
+		}
+		return true;
+	}
+
+	public static synchronized void renamePalette(int index, String newName) {
+		List<NamedPalette> all = load();
+		if (index < 0 || index >= all.size()) return;
+		String sanitized = PaintingData.sanitizeText(newName, PaletteData.MAX_NAME_LENGTH);
+		all.get(index).name = sanitized.isEmpty() ? defaultPaletteName(index + 1) : sanitized;
 		save(all);
 	}
 
-	private static void save(int[][] palettes) {
+	public static synchronized int deletePalette(int index) {
+		List<NamedPalette> all = load();
+		if (all.size() <= 1) {
+			java.util.Arrays.fill(all.get(0).colors, EMPTY_SWATCH);
+			save(all);
+			return 0;
+		}
+		if (index >= 0 && index < all.size()) {
+			all.remove(index);
+			save(all);
+		}
+		return Math.max(0, Math.min(index, all.size() - 1));
+	}
+
+	public static synchronized void setSwatch(int paletteIdx, int swatchIdx, int argb) {
+		List<NamedPalette> all = load();
+		if (paletteIdx < 0 || paletteIdx >= all.size() || swatchIdx < 0 || swatchIdx >= MAX_SWATCHES) return;
+		all.get(paletteIdx).colors[swatchIdx] = 0xFF000000 | (argb & 0x00FFFFFF);
+		save(all);
+	}
+
+	public static synchronized void clearSwatch(int paletteIdx, int swatchIdx) {
+		List<NamedPalette> all = load();
+		if (paletteIdx < 0 || paletteIdx >= all.size() || swatchIdx < 0 || swatchIdx >= MAX_SWATCHES) return;
+		all.get(paletteIdx).colors[swatchIdx] = EMPTY_SWATCH;
+		save(all);
+	}
+
+	public static synchronized int addColor(int paletteIdx, int argb) {
+		List<NamedPalette> all = load();
+		if (paletteIdx < 0 || paletteIdx >= all.size()) return -1;
+		int normalized = 0xFF000000 | (argb & 0x00FFFFFF);
+		int[] arr = all.get(paletteIdx).colors;
+		for (int i = 0; i < MAX_SWATCHES; i++) {
+			if (arr[i] == normalized) return i;
+		}
+		for (int i = 0; i < MAX_SWATCHES; i++) {
+			if (arr[i] == EMPTY_SWATCH) {
+				arr[i] = normalized;
+				save(all);
+				return i;
+			}
+		}
+		arr[MAX_SWATCHES - 1] = normalized;
+		save(all);
+		return MAX_SWATCHES - 1;
+	}
+
+	private static void save(List<NamedPalette> palettes) {
 		try {
 			Path path = getPath();
 			Files.createDirectories(path.getParent());
+			StoredFile sf = new StoredFile();
+			for (NamedPalette p : palettes) {
+				StoredEntry e = new StoredEntry();
+				e.name = p.name;
+				e.colors = p.colors;
+				sf.palettes.add(e);
+			}
 			try (Writer w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
-				GSON.toJson(palettes, w);
+				GSON.toJson(sf, w);
 			}
 		} catch (Exception e) {
 			EndlessPaintingsMod.LOGGER.warn("Failed to save custom palettes: {}", e.getMessage());
 		}
-	}
-
-	private static int[][] copyDefaults() {
-		int[][] copy = new int[PALETTE_COUNT][];
-		for (int i = 0; i < PALETTE_COUNT; i++) {
-			copy[i] = Arrays.copyOf(DEFAULTS[i], SWATCHES_PER_PALETTE);
-		}
-		return copy;
 	}
 
 	private static Path getPath() {

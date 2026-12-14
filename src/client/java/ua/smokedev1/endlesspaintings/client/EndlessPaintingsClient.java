@@ -37,6 +37,7 @@ import java.nio.file.Path;
 public final class EndlessPaintingsClient implements ClientModInitializer {
 	private static volatile ClientConfig clientConfig = ClientConfig.defaults();
 	private static volatile Path clientConfigPath = null;
+	private static volatile boolean serverRefundPaintOnUndo = true;
 	private static final ClientImageManager IMAGE_MANAGER = new ClientImageManager();
 	private static final ClientEaselDraftCache DRAFT_CACHE = new ClientEaselDraftCache();
 
@@ -79,17 +80,75 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 
 		MenuScreens.register(ModMenus.EASEL, EaselScreen::new);
 		MenuScreens.register(ModMenus.COPY_TABLE, CopyTableScreen::new);
+		ua.smokedev1.endlesspaintings.item.AlbumItem.clientOpener = (hand, stack) ->
+				Minecraft.getInstance().setScreen(new ua.smokedev1.endlesspaintings.client.screen.AlbumScreen(hand));
+		ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.clientImporter = paletteData -> {
+			int idx = ua.smokedev1.endlesspaintings.client.config.ClientPaletteStorage.importPalette(paletteData);
+			EaselScreen.selectRememberedPalette(idx);
+			var player = Minecraft.getInstance().player;
+			if (player != null) {
+				player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+						"message.endless_paintings.palette_imported",
+						ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.displayPaletteName(paletteData),
+						paletteData.colors().size()).withStyle(net.minecraft.ChatFormatting.GREEN), true);
+			}
+		};
 		EntityRendererRegistry.register(ModEntities.CUSTOM_PAINTING, CustomPaintingRenderer::new);
 		BlockEntityRenderers.register(ModBlockEntities.EASEL, EaselBlockEntityRenderer::new);
 		BlockEntityRenderers.register(ModBlockEntities.DESK_FRAME, DeskFrameBlockEntityRenderer::new);
-		TooltipComponentCallback.EVENT.register(data ->
-				data instanceof PaintingTooltipData ptd ? new ClientPaintingTooltip(ptd) : null);
+		BlockEntityRenderers.register(ModBlockEntities.VELVET_STANCHION, ua.smokedev1.endlesspaintings.client.render.VelvetStanchionBlockEntityRenderer::new);
+		net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry.BLOCK.register(
+				(state, view, pos, tintIndex) -> {
+					if (tintIndex != 0 || view == null || pos == null) return 0xFFFFFF;
+					if (view.getBlockEntity(pos) instanceof ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity be) {
+						return ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.rgbFor(be.getRopeColor());
+					}
+					return ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.CRIMSON_RGB;
+				},
+				ua.smokedev1.endlesspaintings.registry.ModBlocks.VELVET_STANCHION
+		);
+		net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry.ITEM.register(
+				(stack, tintIndex) -> {
+					if (tintIndex != 0) return 0xFFFFFF;
+					var dye = stack.get(net.minecraft.core.component.DataComponents.BASE_COLOR);
+					int colorId = dye != null ? dye.getId() : ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.DEFAULT_COLOR;
+					return 0xFF000000 | ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.rgbFor(colorId);
+				},
+				ua.smokedev1.endlesspaintings.registry.ModItems.VELVET_STANCHION
+		);
+		ua.smokedev1.endlesspaintings.client.render.RopeCutEffects.register();
+		ua.smokedev1.endlesspaintings.client.render.RopeOutlineRenderer.register();
+		TooltipComponentCallback.EVENT.register(data -> {
+			if (data instanceof PaintingTooltipData ptd) return new ClientPaintingTooltip(ptd);
+			if (data instanceof ua.smokedev1.endlesspaintings.item.PaletteTooltipData pal)
+				return new ua.smokedev1.endlesspaintings.client.screen.ClientPaletteTooltip(pal);
+			if (data instanceof ua.smokedev1.endlesspaintings.item.RopeColorTooltipData rope)
+				return new ua.smokedev1.endlesspaintings.client.screen.ClientRopeColorTooltip(rope);
+			return null;
+		});
 		ua.smokedev1.endlesspaintings.client.screen.CreativeTabDividerRenderer.register();
 		ua.smokedev1.endlesspaintings.client.screen.ItemDescriptionTooltips.register();
 		net.minecraft.client.renderer.item.ItemProperties.register(
 				ua.smokedev1.endlesspaintings.registry.ModItems.PAINT_BUCKET,
 				EndlessPaintingsMod.id("filled"),
-				(stack, level, entity, seed) -> ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(stack) > 0 ? 1.0F : 0.0F
+				(stack, level, entity, seed) -> (ua.smokedev1.endlesspaintings.item.PaintBucketItem.getPaint(stack) > 0
+						|| ua.smokedev1.endlesspaintings.item.PaintBucketItem.isInfinite(stack)) ? 1.0F : 0.0F
+		);
+		net.minecraft.client.renderer.item.ItemProperties.register(
+				ua.smokedev1.endlesspaintings.registry.ModItems.ARTIST_PALETTE,
+				EndlessPaintingsMod.id("filled"),
+				(stack, level, entity, seed) -> ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.getData(stack).colors().isEmpty() ? 0.0F : 1.0F
+		);
+		net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry.ITEM.register(
+				(stack, tintIndex) -> {
+					if (tintIndex < 1 || tintIndex > 5) return 0xFFFFFFFF;
+					var colors = ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.getData(stack).colors();
+					int n = colors.size();
+					if (n == 0) return 0xFFFFFFFF;
+					int idx = (n >= 5) ? ((tintIndex - 1) * (n - 1)) / 4 : (tintIndex - 1) % n;
+					return 0xFF000000 | (colors.get(idx) & 0x00FFFFFF);
+				},
+				ua.smokedev1.endlesspaintings.registry.ModItems.ARTIST_PALETTE
 		);
 
 		// S2C packet receivers
@@ -119,18 +178,33 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ImageStatusUpdatePayload.TYPE, (payload, context) ->
 				context.client().execute(() -> IMAGE_MANAGER.onImageStatusUpdate(payload)));
 
+		ClientPlayNetworking.registerGlobalReceiver(ua.smokedev1.endlesspaintings.network.payload.SyncServerConfigPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> serverRefundPaintOnUndo = payload.refundPaintOnUndo()));
+
+		ClientPlayNetworking.registerGlobalReceiver(ua.smokedev1.endlesspaintings.network.payload.RopeCutPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> {
+					var level = context.client().level;
+					if (level != null) {
+						ua.smokedev1.endlesspaintings.client.render.RopeCutEffects.spawnAtPoint(
+								level, payload.posA(), payload.posB(), payload.cutPos(), payload.rgb());
+					}
+				}));
+
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
 				IMAGE_MANAGER.onJoinServer(resolveServerKey(client)));
 
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
 				client.execute(() -> {
+					serverRefundPaintOnUndo = true;
 					IMAGE_MANAGER.onDisconnectOnRenderThread();
 					DRAFT_CACHE.clearAllOnRenderThread();
 					EaselScreen.clearSessionCache();
 				}));
 
-		ClientTickEvents.END_CLIENT_TICK.register(client ->
-				IMAGE_MANAGER.onClientTickOnRenderThread());
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			IMAGE_MANAGER.onClientTickOnRenderThread();
+			ua.smokedev1.endlesspaintings.client.screen.AtelierTooltipContext.resetFrame();
+		});
 
 		EndlessPaintingsMod.LOGGER.info("Endless Paintings client initialized (downloadOnlinePaintings={}, maxTextureMemory={} B)",
 				clientConfig.downloadOnlinePaintings(),
@@ -165,5 +239,9 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 
 	public static ClientEaselDraftCache getDraftCache() {
 		return DRAFT_CACHE;
+	}
+
+	public static boolean isRefundPaintOnUndoEnabled() {
+		return serverRefundPaintOnUndo;
 	}
 }

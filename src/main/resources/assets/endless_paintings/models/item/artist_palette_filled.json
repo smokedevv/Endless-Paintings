@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "endless_paintings:item/artist_palette_empty",
+    "layer1": "endless_paintings:item/artist_palette_dot1",
+    "layer2": "endless_paintings:item/artist_palette_dot2",
+    "layer3": "endless_paintings:item/artist_palette_dot3",
+    "layer4": "endless_paintings:item/artist_palette_dot4",
+    "layer5": "endless_paintings:item/artist_palette_dot5"
+  }
+}

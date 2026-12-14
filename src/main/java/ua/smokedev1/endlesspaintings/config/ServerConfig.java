@@ -27,7 +27,8 @@ public record ServerConfig(
 		long diskQuotaBytes,
 		CreatePermission createPermission,
 		int adminPermissionLevel,
-		List<String> allowedFrameStyles
+		List<String> allowedFrameStyles,
+		boolean refundPaintOnUndo
 ) {
 	private static final Logger LOGGER = LoggerFactory.getLogger(EndlessPaintingsMod.MOD_ID + "/config");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -37,7 +38,11 @@ public record ServerConfig(
 	}
 
 	public ServerConfig(long diskQuotaBytes, CreatePermission createPermission, int adminPermissionLevel) {
-		this(diskQuotaBytes, createPermission, adminPermissionLevel, FrameStyle.allIds());
+		this(diskQuotaBytes, createPermission, adminPermissionLevel, FrameStyle.allIds(), true);
+	}
+
+	public ServerConfig(long diskQuotaBytes, CreatePermission createPermission, int adminPermissionLevel, List<String> allowedFrameStyles) {
+		this(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrameStyles, true);
 	}
 
 	public enum CreatePermission {
@@ -51,7 +56,8 @@ public record ServerConfig(
 				536_870_912L, // 512 MiB
 				CreatePermission.ALL,
 				2,
-				FrameStyle.allIds()
+				FrameStyle.allIds(),
+				true
 		);
 	}
 
@@ -135,7 +141,8 @@ public record ServerConfig(
 		List<String> allowedFrames = raw.allowedFrameStyles != null
 				? sanitizeAllowedFrameStyles(raw.allowedFrameStyles)
 				: def.allowedFrameStyles;
-		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrames);
+		boolean refundPaintOnUndo = raw.refundPaintOnUndo != null ? raw.refundPaintOnUndo : def.refundPaintOnUndo;
+		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrames, refundPaintOnUndo);
 	}
 
 	private static List<String> sanitizeAllowedFrameStyles(List<String> raw) {
@@ -193,6 +200,7 @@ public record ServerConfig(
 		String createPermission;
 		Integer adminPermissionLevel;
 		List<String> allowedFrameStyles;
+		Boolean refundPaintOnUndo;
 
 		static RawConfig from(ServerConfig cfg) {
 			RawConfig raw = new RawConfig();
@@ -200,6 +208,7 @@ public record ServerConfig(
 			raw.createPermission = cfg.createPermission.name();
 			raw.adminPermissionLevel = cfg.adminPermissionLevel;
 			raw.allowedFrameStyles = new ArrayList<>(cfg.allowedFrameStyles);
+			raw.refundPaintOnUndo = cfg.refundPaintOnUndo;
 			return raw;
 		}
 	}

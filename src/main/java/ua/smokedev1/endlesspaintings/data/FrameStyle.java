@@ -19,17 +19,31 @@ import java.util.Optional;
  * Order matches the Easel selector: 8 material styles followed by FRAMELESS as the 9th utility option.
  */
 public enum FrameStyle implements StringRepresentable {
-	OAK("oak", false, 2, 0x967441, 1),
-	DARK_OAK("dark_oak", false, 2, 0x492F17, 1),
-	GOLD("gold", true, 5, 0xE5B526, 1),
-	COPPER("copper", true, 4, 0xC26B4C, 1),
-	IRON("iron", true, 3, 0x8C96A2, 1),
-	AMETHYST("amethyst", false, 3, 0x7A5BB5, 1),
-	IVORY("ivory", false, 4, 0xDDD6BF, 1),
-	NETHERITE("netherite", true, 3, 0x3B393B, 1),
-	CRIMSON("crimson", false, 4, 0xA2344E, 1),
-	SOUL_FIRE("soul_fire", false, 4, 0x44D6E2, 1),
-	FRAMELESS("frameless", false, 0, 0x967441, 0);
+	OAK("oak", false, 2, 0x967441, 1, false),
+	SPRUCE("spruce", false, 2, 0x6C482A, 1, false),
+	BIRCH("birch", false, 2, 0xC0B284, 1, false),
+	JUNGLE("jungle", false, 2, 0x9E6C4C, 1, false),
+	ACACIA("acacia", false, 2, 0xAC5C2E, 1, false),
+	DARK_OAK("dark_oak", false, 2, 0x492F17, 1, false),
+	MANGROVE("mangrove", false, 2, 0x803432, 1, false),
+	CHERRY("cherry", false, 2, 0xD69CA4, 1, false),
+	BAMBOO("bamboo", false, 2, 0xB89C42, 1, false),
+	WARPED("warped", false, 2, 0x2C8082, 1, false),
+	GOLD("gold", true, 5, 0xE5B526, 1, false),
+	COPPER("copper", true, 4, 0xC26B4C, 1, false),
+	IRON("iron", true, 3, 0x8C96A2, 1, false),
+	AMETHYST("amethyst", false, 3, 0x7A5BB5, 1, false),
+	IVORY("ivory", false, 4, 0xDDD6BF, 1, false),
+	NETHERITE("netherite", true, 3, 0x3B393B, 1, false),
+	CRIMSON("crimson", false, 4, 0xA2344E, 1, false),
+	SOUL_FIRE("soul_fire", false, 4, 0x44D6E2, 1, true),
+	END_CHORUS("end_chorus", false, 4, 0xB06CC4, 1, true),
+	END_CRYSTAL("end_crystal", false, 4, 0xE854B8, 1, true),
+	PRISMARINE("prismarine", false, 4, 0x4C988C, 1, true),
+	SCULK("sculk", false, 4, 0x1898A8, 1, true),
+	FESTIVE_GARLAND("festive_garland", false, 4, 0x34703E, 4, true),
+	FROST_ICE("frost_ice", false, 4, 0x5498CE, 1, true),
+	FRAMELESS("frameless", false, 0, 0x967441, 0, false);
 
 	public static final FrameStyle DEFAULT = OAK;
 	public static final int MAX_ID_LENGTH = 32;
@@ -58,8 +72,10 @@ public enum FrameStyle implements StringRepresentable {
 	private final int animationFrameCount;
 	@Nullable
 	private final ResourceLocation[] sheetFrames;
+	@Nullable
+	private final ResourceLocation[] glowFrames;
 
-	FrameStyle(String id, boolean metallic, int complexity, int fallbackRgb, int animationFrameCount) {
+	FrameStyle(String id, boolean metallic, int complexity, int fallbackRgb, int animationFrameCount, boolean hasGlowMask) {
 		this.id = id;
 		this.metallic = metallic;
 		this.complexity = complexity;
@@ -67,11 +83,21 @@ public enum FrameStyle implements StringRepresentable {
 		this.animationFrameCount = animationFrameCount;
 		if (animationFrameCount <= 0) {
 			this.sheetFrames = null;
+			this.glowFrames = null;
 		} else {
 			this.sheetFrames = new ResourceLocation[animationFrameCount];
 			this.sheetFrames[0] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + ".png");
 			for (int i = 1; i < animationFrameCount; i++) {
 				this.sheetFrames[i] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + "_f" + i + ".png");
+			}
+			if (hasGlowMask) {
+				this.glowFrames = new ResourceLocation[animationFrameCount];
+				this.glowFrames[0] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + "_glow.png");
+				for (int i = 1; i < animationFrameCount; i++) {
+					this.glowFrames[i] = ResourceLocation.fromNamespaceAndPath("endless_paintings", "textures/entity/frames/" + id + "_f" + i + "_glow.png");
+				}
+			} else {
+				this.glowFrames = null;
 			}
 		}
 	}
@@ -111,6 +137,15 @@ public enum FrameStyle implements StringRepresentable {
 	public @Nullable ResourceLocation sheetTexture(int frameIndex) {
 		if (sheetFrames == null || sheetFrames.length == 0) return null;
 		return sheetFrames[Math.floorMod(frameIndex, sheetFrames.length)];
+	}
+
+	public @Nullable ResourceLocation glowTexture() {
+		return glowFrames != null ? glowFrames[0] : null;
+	}
+
+	public @Nullable ResourceLocation glowTexture(int frameIndex) {
+		if (glowFrames == null || glowFrames.length == 0) return null;
+		return glowFrames[Math.floorMod(frameIndex, glowFrames.length)];
 	}
 
 	public ResourceLocation texture() {

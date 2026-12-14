@@ -93,9 +93,12 @@ public final class PaintingNbtSanitizer {
 		}
 		long createdAt = tag.contains("CreatedAt", CompoundTag.TAG_ANY_NUMERIC) ? Math.max(0L, tag.getLong("CreatedAt")) : 0L;
 		boolean isCopy = tag.getBoolean("IsCopy");
+		int pixelW = tag.contains("PixelWidth", CompoundTag.TAG_ANY_NUMERIC) ? tag.getInt("PixelWidth") : 0;
+		int pixelH = tag.contains("PixelHeight", CompoundTag.TAG_ANY_NUMERIC) ? tag.getInt("PixelHeight") : 0;
+		int paintedPx = tag.contains("PaintedPixels", CompoundTag.TAG_ANY_NUMERIC) ? tag.getInt("PaintedPixels") : PaintingData.UNKNOWN_PAINTED_PIXELS;
 
-		PaintingData data = new PaintingData(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor,
-				crop[0], crop[1], crop[2], crop[3], frameStyle, createdAt, isCopy);
+		PaintingData data = PaintingData.sanitized(safeHash, size.width(), size.height(), fitMode, safeTitle, authorUuid, safeAuthor,
+				crop[0], crop[1], crop[2], crop[3], frameStyle, createdAt, isCopy, pixelW, pixelH, paintedPx);
 		return new ValidatedNbt(data, facing, warnings.length() > 0, warnings.toString());
 	}
 }

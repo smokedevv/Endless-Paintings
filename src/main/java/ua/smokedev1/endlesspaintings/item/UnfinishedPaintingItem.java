@@ -23,7 +23,10 @@ public final class UnfinishedPaintingItem extends Item {
 	public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
 		PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
 		if (data != null) {
-			tooltipComponents.add(Component.literal(data.widthBlocks() + "×" + data.heightBlocks()).withStyle(ChatFormatting.GOLD));
+			tooltipComponents.add(Component.literal(
+					data.widthBlocks() + "×" + data.heightBlocks()
+							+ " (" + data.effectivePixelWidth() + "×" + data.effectivePixelHeight() + ")"
+			).withStyle(ChatFormatting.GOLD));
 		}
 		tooltipComponents.add(Component.translatable("tooltip.endless_paintings.unfinished_hint").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
 	}

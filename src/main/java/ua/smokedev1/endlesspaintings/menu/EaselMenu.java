@@ -117,7 +117,16 @@ public final class EaselMenu extends AbstractContainerMenu {
 	}
 
 	public int getMaxPaint() {
-		return ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT;
+		ItemStack bucket = this.container.getItem(SLOT_PAINT);
+		return bucket.is(ModItems.PAINT_BUCKET)
+				? ua.smokedev1.endlesspaintings.item.PaintBucketItem.getMaxPaint(bucket)
+				: ua.smokedev1.endlesspaintings.item.PaintBucketItem.MAX_PAINT;
+	}
+
+	public boolean isInfiniteBucket() {
+		ItemStack bucket = this.container.getItem(SLOT_PAINT);
+		return bucket.is(ModItems.PAINT_BUCKET)
+				&& ua.smokedev1.endlesspaintings.item.PaintBucketItem.isInfinite(bucket);
 	}
 
 	@Override

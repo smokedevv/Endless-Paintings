@@ -108,6 +108,16 @@ public final class WorldImageStorage {
 		} catch (IOException e) {
 			LOGGER.warn("Could not scan image storage directory {}: {}", baseDir, e.getMessage());
 		}
+		if (Files.isDirectory(draftsDir)) {
+			try (Stream<Path> ds = Files.list(draftsDir)) {
+				for (Path p : ds.toList()) {
+					if (p.getFileName().toString().endsWith(".png") && Files.isRegularFile(p)) {
+						sum += Files.size(p);
+					}
+				}
+			} catch (IOException ignored) {
+			}
+		}
 		totalBytes.set(sum);
 	}
 
@@ -122,13 +132,23 @@ public final class WorldImageStorage {
 		return resolved;
 	}
 
+	public enum StoreResult {
+		CREATED,
+		ALREADY_EXISTS,
+		QUOTA_EXCEEDED
+	}
+
 	public synchronized boolean storeIfAbsent(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName, long diskQuotaBytes) throws IOException {
+		return storeIfAbsentDetailed(hash, pngBytes, width, height, uploaderUuid, uploaderName, diskQuotaBytes) != StoreResult.QUOTA_EXCEEDED;
+	}
+
+	public synchronized StoreResult storeIfAbsentDetailed(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName, long diskQuotaBytes) throws IOException {
 		Path target = resolveImagePath(hash);
 		if (Files.exists(target)) {
-			return true; // Deduplicated
+			return StoreResult.ALREADY_EXISTS; // Deduplicated
 		}
 		if (totalBytes.get() + pngBytes.length > diskQuotaBytes) {
-			return false; // Disk quota exceeded
+			return StoreResult.QUOTA_EXCEEDED; // Disk quota exceeded
 		}
 
 		Path tmp = tmpDir.resolve(UUID.randomUUID() + ".tmp");
@@ -156,7 +176,7 @@ public final class WorldImageStorage {
 				Instant.now().getEpochSecond()
 		));
 		saveJsonMap(indexFile, index);
-		return true;
+		return StoreResult.CREATED;
 	}
 
 	public Optional<byte[]> readImage(String hash) {
@@ -288,24 +308,44 @@ public final class WorldImageStorage {
 		return resolved;
 	}
 
-	public void storeDraft(UUID draftId, byte[] pngBytes) {
-		if (draftId == null || pngBytes == null || pngBytes.length == 0) return;
+	public synchronized boolean storeDraft(UUID draftId, byte[] pngBytes, long diskQuotaBytes) {
+		if (draftId == null || pngBytes == null || pngBytes.length == 0) return false;
+		Path tmp = null;
 		try {
 			Files.createDirectories(draftsDir);
 			Path target = resolveDraftPath(draftId);
-			Path tmp = tmpDir.resolve("draft_" + draftId + "_" + System.nanoTime() + ".tmp");
+			long oldSize = Files.isRegularFile(target) ? Files.size(target) : 0L;
+			long delta = pngBytes.length - oldSize;
+			if (delta > 0 && totalBytes.get() + delta > diskQuotaBytes) {
+				return false;
+			}
+			tmp = tmpDir.resolve("draft_" + draftId + "_" + System.nanoTime() + ".tmp");
 			Files.write(tmp, pngBytes);
 			try {
 				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			} catch (AtomicMoveNotSupportedException e) {
 				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
 			}
+			totalBytes.addAndGet(delta);
+			return true;
 		} catch (IOException e) {
 			LOGGER.warn("Failed to store draft {}: {}", draftId, e.getMessage());
+			return false;
+		} finally {
+			if (tmp != null) {
+				try {
+					Files.deleteIfExists(tmp);
+				} catch (IOException ignored) {
+				}
+			}
 		}
 	}
 
-	public Optional<byte[]> readDraft(UUID draftId) {
+	public synchronized void storeDraft(UUID draftId, byte[] pngBytes) {
+		storeDraft(draftId, pngBytes, EndlessPaintingsMod.getServerConfig().diskQuotaBytes());
+	}
+
+	public synchronized Optional<byte[]> readDraft(UUID draftId) {
 		if (draftId == null) return Optional.empty();
 		Path p = resolveDraftPath(draftId);
 		if (!Files.isRegularFile(p)) return Optional.empty();
@@ -317,10 +357,14 @@ public final class WorldImageStorage {
 		}
 	}
 
-	public void deleteDraft(UUID draftId) {
+	public synchronized void deleteDraft(UUID draftId) {
 		if (draftId == null) return;
 		try {
-			Files.deleteIfExists(resolveDraftPath(draftId));
+			Path p = resolveDraftPath(draftId);
+			long size = Files.isRegularFile(p) ? Files.size(p) : 0L;
+			if (Files.deleteIfExists(p) && size > 0L) {
+				totalBytes.updateAndGet(cur -> Math.max(0L, cur - size));
+			}
 		} catch (IOException ignored) {
 		}
 	}

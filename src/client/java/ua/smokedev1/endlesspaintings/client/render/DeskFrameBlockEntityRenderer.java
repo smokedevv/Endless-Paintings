@@ -48,10 +48,14 @@ public final class DeskFrameBlockEntityRenderer implements BlockEntityRenderer<D
 
 		float half = 0.255F;
 		float z = -0.034F;
-		v(pose, vc, -half, -half, z, 1.0F, 1.0F, packedLight);
-		v(pose, vc, -half, half, z, 1.0F, 0.0F, packedLight);
-		v(pose, vc, half, half, z, 0.0F, 0.0F, packedLight);
-		v(pose, vc, half, -half, z, 0.0F, 1.0F, packedLight);
+		float u0 = data.cropU0();
+		float v0 = data.cropV0();
+		float u1 = data.cropU1();
+		float v1 = data.cropV1();
+		v(pose, vc, -half, -half, z, u1, v1, packedLight);
+		v(pose, vc, -half, half, z, u1, v0, packedLight);
+		v(pose, vc, half, half, z, u0, v0, packedLight);
+		v(pose, vc, half, -half, z, u0, v1, packedLight);
 
 		poseStack.popPose();
 	}

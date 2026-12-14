@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "decorations",
+  "group": "velvet_stanchion_dye",
+  "ingredients": [
+    {
+      "item": "endless_paintings:velvet_stanchion"
+    },
+    {
+      "item": "minecraft:purple_dye"
+    }
+  ],
+  "result": {
+    "id": "endless_paintings:velvet_stanchion",
+    "count": 1,
+    "components": {
+      "minecraft:base_color": "purple"
+    }
+  }
+}

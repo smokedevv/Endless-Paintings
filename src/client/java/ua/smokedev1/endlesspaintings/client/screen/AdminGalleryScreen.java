@@ -283,6 +283,47 @@ public final class AdminGalleryScreen extends Screen {
 	@Override
 	public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
 		super.render(g, mouseX, mouseY, partialTick);
+		renderGalleryTooltips(g, mouseX, mouseY);
+	}
+
+	private void renderGalleryTooltips(GuiGraphics g, int mouseX, int mouseY) {
+		int lx = this.leftPos;
+		int ty = this.topPos;
+		int listX = lx + 9;
+		int listY = ty + 40;
+		int listW = 177;
+
+		int start = page * ROWS_PER_PAGE;
+		for (int i = 0; i < ROWS_PER_PAGE; i++) {
+			int idx = start + i;
+			if (idx >= filteredEntries.size()) break;
+			int ry = listY + 1 + i * ROW_H;
+			if (mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H - 1) {
+				OpenAdminGalleryPayload.Entry e = filteredEntries.get(idx);
+				List<Component> lines = List.of(
+						Component.translatable("tooltip.endless_paintings.author", e.authorName()).withStyle(net.minecraft.ChatFormatting.GOLD),
+						Component.literal(e.width() + "×" + e.height() + " px • " + formatBytes(e.sizeBytes())).withStyle(net.minecraft.ChatFormatting.GRAY),
+						Component.translatable(e.banned() ? "gui.endless_paintings.admin.status_banned" : "gui.endless_paintings.admin.status_active")
+								.withStyle(e.banned() ? net.minecraft.ChatFormatting.RED : net.minecraft.ChatFormatting.GREEN),
+						Component.literal("#" + e.hash().substring(0, Math.min(16, e.hash().length()))).withStyle(net.minecraft.ChatFormatting.DARK_GRAY)
+				);
+				AtelierWidgets.renderTooltip(g, this.font, lines, mouseX, mouseY, this.width, this.height);
+				return;
+			}
+		}
+
+		OpenAdminGalleryPayload.Entry sel = findSelected();
+		int frameX = lx + 200;
+		int frameY = ty + 22;
+		int frameSize = 108;
+		if (sel != null && mouseX >= frameX && mouseX < frameX + frameSize && mouseY >= frameY && mouseY < frameY + frameSize) {
+			List<Component> lines = List.of(
+					Component.translatable("tooltip.endless_paintings.author", sel.authorName()).withStyle(net.minecraft.ChatFormatting.GOLD),
+					Component.literal(sel.width() + "×" + sel.height() + " px • " + formatBytes(sel.sizeBytes())).withStyle(net.minecraft.ChatFormatting.GRAY),
+					Component.literal("#" + sel.hash().substring(0, Math.min(20, sel.hash().length()))).withStyle(net.minecraft.ChatFormatting.DARK_GRAY)
+			);
+			AtelierWidgets.renderTooltip(g, this.font, lines, mouseX, mouseY, this.width, this.height);
+		}
 	}
 
 	@Override
@@ -377,7 +418,8 @@ public final class AdminGalleryScreen extends Screen {
 			g.disableScissor();
 
 			// Short hash footer
-			g.drawString(this.font, "#" + sel.hash().substring(0, 12) + "...", rx, ty + 204, 0xFF7A5D40, false);
+			String shortHash = sel.hash().substring(0, Math.min(12, sel.hash().length()));
+			g.drawString(this.font, "#" + shortHash + "...", rx, ty + 204, 0xFF7A5D40, false);
 		}
 	}
 

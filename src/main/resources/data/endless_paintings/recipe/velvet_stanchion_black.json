@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "decorations",
+  "group": "velvet_stanchion",
+  "pattern": [
+    " G ",
+    "WGW",
+    " I "
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "W": {
+      "item": "minecraft:black_wool"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "result": {
+    "id": "endless_paintings:velvet_stanchion",
+    "count": 2,
+    "components": {
+      "minecraft:base_color": "black"
+    }
+  }
+}

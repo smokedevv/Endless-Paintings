@@ -50,6 +50,7 @@ public final class ItemDescriptionTooltips {
 
 	public static void register() {
 		ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> {
+			AtelierTooltipContext.onItemTooltipLinesBuilt(stack);
 			if (lines.isEmpty()) {
 				return;
 			}
@@ -117,6 +118,25 @@ public final class ItemDescriptionTooltips {
 					new Section(ICON_ORIGINAL, "tooltip.endless_paintings.copy_table.h2", "tooltip.endless_paintings.copy_table.b2")
 			);
 		}
+		if (item == ModItems.VELVET_STANCHION) {
+			return List.of(
+					new Section(ICON_FRAME, "tooltip.endless_paintings.velvet_stanchion.h1", "tooltip.endless_paintings.velvet_stanchion.b1"),
+					new Section(ICON_LOCK, "tooltip.endless_paintings.velvet_stanchion.h2", "tooltip.endless_paintings.velvet_stanchion.b2"),
+					new Section(ICON_PALETTE, "tooltip.endless_paintings.velvet_stanchion.h3", "tooltip.endless_paintings.velvet_stanchion.b3")
+			);
+		}
+		if (item == ModItems.ARTIST_ALBUM) {
+			return List.of(
+					new Section(ICON_QUILL, "tooltip.endless_paintings.artist_album.h1", "tooltip.endless_paintings.artist_album.b1"),
+					new Section(ICON_ORIGINAL, "tooltip.endless_paintings.artist_album.h2", "tooltip.endless_paintings.artist_album.b2")
+			);
+		}
+		if (item == ModItems.ARTIST_PALETTE) {
+			return List.of(
+					new Section(ICON_PALETTE, "tooltip.endless_paintings.artist_palette.h1", "tooltip.endless_paintings.artist_palette.b1"),
+					new Section(ICON_COPY, "tooltip.endless_paintings.artist_palette.h2", "tooltip.endless_paintings.artist_palette.b2")
+			);
+		}
 		if (item == ModItems.DESK_FRAME) {
 			return List.of(
 					new Section(ICON_DESK, "tooltip.endless_paintings.desk_frame.h1", "tooltip.endless_paintings.desk_frame.b1"),
@@ -134,11 +154,6 @@ public final class ItemDescriptionTooltips {
 					new Section(ICON_CANVAS, "tooltip.endless_paintings.blank_canvas.h1", "tooltip.endless_paintings.blank_canvas.b1")
 			);
 		}
-		if (item == ModItems.PAINT_CAN) {
-			return List.of(
-					new Section(ICON_DROP, "tooltip.endless_paintings.paint_can.h1", "tooltip.endless_paintings.paint_can.b1")
-			);
-		}
 		if (item == ModItems.PAINT_BUCKET) {
 			return List.of(
 					new Section(ICON_BUCKET, "tooltip.endless_paintings.paint_bucket.h1", "tooltip.endless_paintings.paint_bucket.b1"),
@@ -146,9 +161,12 @@ public final class ItemDescriptionTooltips {
 			);
 		}
 		if (item == ModItems.EASEL_PAINT) {
+			String body2Key = ua.smokedev1.endlesspaintings.client.EndlessPaintingsClient.isRefundPaintOnUndoEnabled()
+					? "tooltip.endless_paintings.easel_paint.b2"
+					: "tooltip.endless_paintings.easel_paint.b2_no_refund";
 			return List.of(
 					new Section(ICON_DROP, "tooltip.endless_paintings.easel_paint.h1", "tooltip.endless_paintings.easel_paint.b1"),
-					new Section(ICON_BUCKET, "tooltip.endless_paintings.easel_paint.h2", "tooltip.endless_paintings.easel_paint.b2")
+					new Section(ICON_BUCKET, "tooltip.endless_paintings.easel_paint.h2", body2Key)
 			);
 		}
 		if (item instanceof PaintingFrameItem) {

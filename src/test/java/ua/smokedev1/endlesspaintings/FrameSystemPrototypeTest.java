@@ -31,17 +31,55 @@ import static org.junit.jupiter.api.Assertions.*;
 class FrameSystemPrototypeTest {
 
 	@Test
-	void registryOrderHasTenMaterialsAndFramelessLast() {
+	void registryOrderHasTwentyFourMaterialsAndFramelessLast() {
 		FrameStyle[] all = FrameStyle.values();
-		assertEquals(11, all.length);
+		assertEquals(25, all.length);
 		assertEquals(FrameStyle.OAK, all[0]);
 		assertEquals(FrameStyle.FRAMELESS, all[all.length - 1]);
-		assertEquals(10, FrameStyle.materialStyles().size());
+		assertEquals(24, FrameStyle.materialStyles().size());
+		assertNotNull(FrameStyle.SOUL_FIRE.glowTexture());
+		assertNotNull(FrameStyle.END_CHORUS.glowTexture());
+		assertNotNull(FrameStyle.END_CRYSTAL.glowTexture());
+		assertNotNull(FrameStyle.PRISMARINE.glowTexture());
+		assertNotNull(FrameStyle.SCULK.glowTexture());
+		assertNotNull(FrameStyle.FESTIVE_GARLAND.glowTexture());
+		assertNotNull(FrameStyle.FROST_ICE.glowTexture());
 		assertNull(FrameStyle.FRAMELESS.sheetTexture(), "FRAMELESS must have 0 texture budget");
 		for (FrameStyle s : FrameStyle.materialStyles()) {
 			assertNotNull(s.sheetTexture(), s + " must have a sheet texture");
 			assertEquals(s, FrameStyle.tryByName(s.getSerializedName()).orElseThrow());
 		}
+	}
+
+	@Test
+	void albumDataEnforcesCapSigningImmutabilityAndAntiDupe() {
+		String hash = "c".repeat(64);
+		PaintingData p = PaintingData.sanitized(hash, 2, 2, FitMode.STRETCH, "Art", UUID.randomUUID(), "Artist",
+				0f, 0f, 1f, 1f, FrameStyle.GOLD, 10L, false);
+		assertTrue(p.asCopy().copy());
+
+		var album = ua.smokedev1.endlesspaintings.data.AlbumData.empty();
+		for (int i = 0; i < 20; i++) {
+			album = album.withAdded(p);
+		}
+		assertEquals(16, album.paintings().size(), "Album capped at 16 paintings");
+		album = album.withRemoved(0);
+		assertEquals(15, album.paintings().size());
+
+		var signed = album.withSigned("My Gallery", UUID.randomUUID(), "Curator");
+		assertTrue(signed.signed());
+		assertEquals("My Gallery", signed.title());
+		// Signed album is immutable (cannot add or remove paintings!)
+		assertEquals(15, signed.withAdded(p).paintings().size());
+		assertEquals(15, signed.withRemoved(0).paintings().size());
+	}
+
+	@Test
+	void albumActionPayloadRoundTrips() {
+		var albOrig = new ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload((byte) 0, (byte) 1, -1, "Catalog");
+		FriendlyByteBuf b2 = new FriendlyByteBuf(Unpooled.buffer());
+		ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload.STREAM_CODEC.encode(b2, albOrig);
+		assertEquals(albOrig, ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload.STREAM_CODEC.decode(b2));
 	}
 
 	@Test

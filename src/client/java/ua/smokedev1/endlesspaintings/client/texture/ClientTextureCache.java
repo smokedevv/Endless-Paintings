@@ -31,16 +31,29 @@ public final class ClientTextureCache {
 	private final LinkedHashMap<String, TextureEntry> lru = new LinkedHashMap<>(64, 0.75F, true);
 	private final Queue<PendingUpload> pendingUploads = new ConcurrentLinkedQueue<>();
 	private long currentMemoryBytes = 0L;
+	private boolean closed = false;
+	private java.util.function.Consumer<String> onEvict = hash -> {};
 
 	public ClientTextureCache(long maxMemoryBytes) {
 		this.maxMemoryBytes = Math.max(16_777_216L, maxMemoryBytes);
 	}
 
+	public synchronized void setEvictionListener(java.util.function.Consumer<String> listener) {
+		this.onEvict = listener != null ? listener : hash -> {};
+	}
+
 	/**
 	 * Called from worker thread after decoding PNG bytes into NativeImage off the render thread.
 	 */
-	public void enqueueDecodedImage(String hash, NativeImage image) {
+	public synchronized void enqueueDecodedImage(String hash, NativeImage image) {
 		if (image == null) return;
+		if (closed) {
+			try {
+				image.close();
+			} catch (Throwable ignored) {
+			}
+			return;
+		}
 		pendingUploads.add(new PendingUpload(hash, image));
 	}
 
@@ -66,6 +79,13 @@ public final class ClientTextureCache {
 	}
 
 	private synchronized void registerOnRenderThread(TextureManager tm, String hash, NativeImage img) {
+		if (closed) {
+			try {
+				img.close();
+			} catch (Throwable ignored) {
+			}
+			return;
+		}
 		int w = img.getWidth();
 		int h = img.getHeight();
 		long bytes = (long) w * (long) h * 4L;
@@ -90,6 +110,18 @@ public final class ClientTextureCache {
 	}
 
 	public synchronized void evict(String hash) {
+		// Also purge any pending not-yet-uploaded NativeImages for this hash (e.g. banned mid-decode)
+		Iterator<PendingUpload> pit = pendingUploads.iterator();
+		while (pit.hasNext()) {
+			PendingUpload p = pit.next();
+			if (p.hash().equals(hash)) {
+				pit.remove();
+				try {
+					p.nativeImage().close();
+				} catch (Throwable ignored) {
+				}
+			}
+		}
 		Minecraft mc = Minecraft.getInstance();
 		TextureManager tm = mc != null ? mc.getTextureManager() : null;
 		TextureEntry entry = lru.remove(hash);
@@ -100,6 +132,7 @@ public final class ClientTextureCache {
 	}
 
 	public synchronized void clearAllOnRenderThread() {
+		closed = true;
 		// Close any queued NativeImages that were never uploaded
 		PendingUpload pending;
 		while ((pending = pendingUploads.poll()) != null) {
@@ -129,10 +162,13 @@ public final class ClientTextureCache {
 	private void evictIfOverBudget(TextureManager tm) {
 		Iterator<Map.Entry<String, TextureEntry>> it = lru.entrySet().iterator();
 		while (currentMemoryBytes > maxMemoryBytes && it.hasNext()) {
-			TextureEntry oldest = it.next().getValue();
+			Map.Entry<String, TextureEntry> e = it.next();
+			String evictedHash = e.getKey();
+			TextureEntry oldest = e.getValue();
 			it.remove();
 			currentMemoryBytes -= oldest.estimatedBytes();
 			releaseEntry(tm, oldest);
+			onEvict.accept(evictedHash);
 		}
 	}
 

@@ -116,14 +116,22 @@ public final class ChunkReassembler {
 		return Optional.of(full);
 	}
 
-	public synchronized void evictTimedOut() {
+	public synchronized java.util.List<String> evictTimedOut() {
 		long now = clockMs.getAsLong();
+		java.util.List<String> evicted = new java.util.ArrayList<>();
 		Iterator<Map.Entry<String, Assembly>> it = inFlight.entrySet().iterator();
 		while (it.hasNext()) {
-			if ((now - it.next().getValue().lastChunkMs) > TRANSFER_TIMEOUT_MS) {
+			Map.Entry<String, Assembly> e = it.next();
+			if ((now - e.getValue().lastChunkMs) > TRANSFER_TIMEOUT_MS) {
+				evicted.add(e.getKey());
 				it.remove();
 			}
 		}
+		return evicted;
+	}
+
+	public synchronized boolean isInFlight(String hash) {
+		return inFlight.containsKey(hash);
 	}
 
 	public synchronized void cancel(String hash) {

@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "ua.smokedev1.endlesspaintings.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GuiGraphicsTooltipMixin",
+    "TooltipRenderUtilMixin",
+    "GuiOverlayMessageMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -81,11 +81,14 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 		// 3. Layer B (Thin 3D Border) & Layer C (Modular Ornament Overlay) — omitted entirely for FRAMELESS!
 		if (!style.isFrameless()) {
 			ClientConfig.OrnamentOverlapMode overlapMode = EndlessPaintingsClient.getClientConfig().ornamentOverlap();
-			ResourceLocation sheet = FrameTextureRegistry.resolveSheetOrNull(style);
+			int animFrame = style.animationFrameCount() > 1
+					? (int) ((entity.level().getGameTime() / 6L) % style.animationFrameCount())
+					: 0;
+			ResourceLocation sheet = FrameTextureRegistry.resolveSheetOrNull(style, animFrame);
 			FrameGeometryCache.CachedFrameMesh mesh = FrameGeometryCache.get(wBlocks, hBlocks, overlapMode);
 
 			if (sheet != null) {
-				// Layer B: Thin 3D frame border (always uses vanilla lighting)
+				// Layer B: Thin 3D frame border (always uses vanilla lighting — NEVER flickers!)
 				VertexConsumer borderVc = buffer.getBuffer(RenderType.entitySolid(sheet));
 				emitQuads(pose, borderVc, mesh.borderQuads(), 255, 255, 255, light);
 
@@ -95,17 +98,72 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 					VertexConsumer ornVc = buffer.getBuffer(RenderType.entityCutoutNoCullZOffset(sheet));
 					emitQuads(pose, ornVc, mesh.ornamentQuads(), 255, 255, 255, ornLight);
 
-					// Soul Fire ONLY: smooth breathing shimmer strictly on the cyan crystal pixels (blackstone stays 100% steady!)
-					if (style == FrameStyle.SOUL_FIRE) {
-						double phase = (entity.level().getGameTime() + partialTick) * 0.055;
-						double wave = 0.5 + 0.5 * Math.sin(phase);
-						int r = (int) Math.round(160 + 95 * wave);
-						int g = (int) Math.round(215 + 40 * wave);
-						int b = (int) Math.round(225 + 30 * wave);
-						int glowLight = boostBlockLight(light, (int) Math.round(8 + 7 * wave));
+					// Dedicated emissive/color-shifting glow masks (bezel stays 100% rock-solid!)
+					ResourceLocation glowTex = style.glowTexture(animFrame);
+					if (glowTex != null) {
+						double t = entity.level().getGameTime() + partialTick;
+						int r = 255, g = 255, b = 255;
+						int glowLight = light;
+						switch (style) {
+							case SOUL_FIRE -> {
+								double w = 0.5 + 0.5 * Math.sin(t * 0.055);
+								r = (int) Math.round(160 + 95 * w);
+								g = (int) Math.round(215 + 40 * w);
+								b = (int) Math.round(225 + 30 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(8 + 7 * w));
+							}
+							case END_CHORUS -> {
+								double w = 0.5 + 0.5 * Math.sin(t * 0.048);
+								r = (int) Math.round(195 + 60 * w);
+								g = (int) Math.round(150 + 75 * w);
+								b = (int) Math.round(215 + 40 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(7 + 7 * w));
+							}
+							case END_CRYSTAL -> {
+								double w = 0.5 + 0.5 * Math.sin(t * 0.062);
+								r = (int) Math.round(210 + 45 * w);
+								g = (int) Math.round(145 + 100 * w);
+								b = (int) Math.round(200 + 55 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(9 + 6 * w));
+							}
+							case PRISMARINE -> {
+								// Smooth vanilla-like ocean prismarine hue shift (aquamarine -> seafoam -> ocean blue)
+								double w1 = 0.5 + 0.5 * Math.sin(t * 0.032);
+								double w2 = 0.5 + 0.5 * Math.sin(t * 0.032 + 2.094);
+								r = (int) Math.round(150 + 55 * w1);
+								g = (int) Math.round(210 + 45 * (1.0 - w2 * 0.5));
+								b = (int) Math.round(195 + 60 * w2);
+								glowLight = boostBlockLight(light, 11);
+							}
+							case SCULK -> {
+								// Slow deep-dark breathing cyan veins
+								double w = 0.5 + 0.5 * Math.sin(t * 0.040);
+								r = (int) Math.round(90 + 145 * w);
+								g = (int) Math.round(170 + 85 * w);
+								b = (int) Math.round(180 + 75 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(4 + 11 * w));
+							}
+							case FESTIVE_GARLAND -> {
+								// Cozy warm fairy-bulb holiday twinkle
+								double w = 0.5 + 0.5 * Math.sin(t * 0.070);
+								r = (int) Math.round(225 + 30 * w);
+								g = (int) Math.round(195 + 55 * w);
+								b = (int) Math.round(160 + 65 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(10 + 5 * w));
+							}
+							case FROST_ICE -> {
+								// Crisp winter snowflake crystal shimmer
+								double w = 0.5 + 0.5 * Math.sin(t * 0.052);
+								r = (int) Math.round(185 + 60 * w);
+								g = (int) Math.round(225 + 30 * w);
+								b = (int) Math.round(245 + 10 * w);
+								glowLight = boostBlockLight(light, (int) Math.round(9 + 6 * w));
+							}
+							default -> {}
+						}
 						poseStack.pushPose();
 						poseStack.translate(0.0F, 0.0F, -0.0008F);
-						VertexConsumer glowVc = buffer.getBuffer(RenderType.entityCutoutNoCullZOffset(SOUL_FIRE_GLOW_TEXTURE));
+						VertexConsumer glowVc = buffer.getBuffer(RenderType.entityCutoutNoCullZOffset(glowTex));
 						emitQuads(poseStack.last(), glowVc, mesh.ornamentQuads(), r, g, b, glowLight);
 						poseStack.popPose();
 					}
@@ -180,8 +238,16 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 			ClientImageManager.ResolvedTexture tex, FitMode fitMode,
 			float cu0, float cv0, float cu1, float cv1, int light
 	) {
+		renderFramedCanvasColored(pose, vc, innerW, innerH, z, tex, fitMode, cu0, cv0, cu1, cv1, 255, 255, 255, light);
+	}
+
+	private static void renderFramedCanvasColored(
+			PoseStack.Pose pose, VertexConsumer vc, float innerW, float innerH, float z,
+			ClientImageManager.ResolvedTexture tex, FitMode fitMode,
+			float cu0, float cv0, float cu1, float cv1, int r, int g, int b, int light
+	) {
 		if (tex.state() != ClientImageManager.State.READY || tex.width() <= 0 || tex.height() <= 0) {
-			quadOutward(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, 0.0F, 1.0F, 0.0F, 1.0F, light);
+			quadOutwardColored(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, 0.0F, 1.0F, 0.0F, 1.0F, r, g, b, light);
 			return;
 		}
 		float boxAspect = innerW / innerH;
@@ -190,12 +256,12 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 		float imgAspect = subW / subH;
 
 		if (fitMode == FitMode.STRETCH) {
-			quadOutward(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, cu0, cu1, cv0, cv1, light);
+			quadOutwardColored(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, cu0, cu1, cv0, cv1, r, g, b, light);
 		} else if (fitMode == FitMode.CONTAIN) {
 			float drawW = innerW, drawH = innerH;
 			if (imgAspect > boxAspect) drawH = innerW / imgAspect;
 			else drawW = innerH * imgAspect;
-			quadOutward(pose, vc, -drawW * 0.5F, drawW * 0.5F, -drawH * 0.5F, drawH * 0.5F, z, cu0, cu1, cv0, cv1, light);
+			quadOutwardColored(pose, vc, -drawW * 0.5F, drawW * 0.5F, -drawH * 0.5F, drawH * 0.5F, z, cu0, cu1, cv0, cv1, r, g, b, light);
 		} else {
 			float u0 = cu0, u1 = cu1, v0 = cv0, v1 = cv1;
 			if (imgAspect > boxAspect) {
@@ -207,16 +273,21 @@ public final class CustomPaintingRenderer extends EntityRenderer<CustomPaintingE
 				float trim = (cv1 - cv0) * (1.0F - keep) * 0.5F;
 				v0 = cv0 + trim; v1 = cv1 - trim;
 			}
-			quadOutward(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, u0, u1, v0, v1, light);
+			quadOutwardColored(pose, vc, -innerW * 0.5F, innerW * 0.5F, -innerH * 0.5F, innerH * 0.5F, z, u0, u1, v0, v1, r, g, b, light);
 		}
 	}
 
 	private static void quadOutward(PoseStack.Pose pose, VertexConsumer vc, float x0, float x1, float y0, float y1, float z,
 									float u0, float u1, float v0, float v1, int light) {
-		vertex(pose, vc, x0, y0, z, u1, v1, 0, 0, -1, light);
-		vertex(pose, vc, x0, y1, z, u1, v0, 0, 0, -1, light);
-		vertex(pose, vc, x1, y1, z, u0, v0, 0, 0, -1, light);
-		vertex(pose, vc, x1, y0, z, u0, v1, 0, 0, -1, light);
+		quadOutwardColored(pose, vc, x0, x1, y0, y1, z, u0, u1, v0, v1, 255, 255, 255, light);
+	}
+
+	private static void quadOutwardColored(PoseStack.Pose pose, VertexConsumer vc, float x0, float x1, float y0, float y1, float z,
+										   float u0, float u1, float v0, float v1, int r, int g, int b, int light) {
+		vertexColored(pose, vc, x0, y0, z, u1, v1, 0, 0, -1, r, g, b, light);
+		vertexColored(pose, vc, x0, y1, z, u1, v0, 0, 0, -1, r, g, b, light);
+		vertexColored(pose, vc, x1, y1, z, u0, v0, 0, 0, -1, r, g, b, light);
+		vertexColored(pose, vc, x1, y0, z, u0, v1, 0, 0, -1, r, g, b, light);
 	}
 
 	private static void vertex(PoseStack.Pose pose, VertexConsumer vc, float x, float y, float z,

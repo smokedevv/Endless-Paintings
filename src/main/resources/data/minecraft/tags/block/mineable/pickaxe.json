@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "endless_paintings:gallery_lamp"
+    "endless_paintings:gallery_lamp",
+    "endless_paintings:velvet_stanchion"
   ]
 }
