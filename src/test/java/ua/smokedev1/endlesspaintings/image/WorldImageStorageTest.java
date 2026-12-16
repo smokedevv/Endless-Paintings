@@ -45,4 +45,58 @@ class WorldImageStorageTest {
 		assertTrue(storage.unban(HASH_1));
 		assertTrue(storage.readImage(HASH_1).isPresent());
 	}
+
+	@Test
+	void deletingBannedImageKeepsBanAndBlocksReupload(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		byte[] bytes = new byte[1024];
+		UUID player = UUID.randomUUID();
+		assertTrue(storage.storeIfAbsent(HASH_1, bytes, 64, 64, player, "p", 1_000_000));
+		assertTrue(storage.ban(HASH_1, "spam", "admin"));
+		assertTrue(storage.deleteImage(HASH_1));
+		assertFalse(storage.exists(HASH_1));
+		assertEquals(0, storage.getTotalBytes());
+		assertTrue(storage.isBanned(HASH_1));
+		assertEquals(WorldImageStorage.StoreResult.BANNED,
+				storage.storeIfAbsentDetailed(HASH_1, bytes, 64, 64, player, "p", 1_000_000));
+		assertFalse(storage.exists(HASH_1));
+	}
+
+	@Test
+	void enforcesPerPlayerQuotaAndReleasesItOnDelete(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		byte[] bytes = new byte[1024];
+		UUID alice = UUID.randomUUID();
+		UUID bob = UUID.randomUUID();
+		assertEquals(WorldImageStorage.StoreResult.CREATED,
+				storage.storeIfAbsentDetailed(HASH_1, bytes, 64, 64, alice, "alice", 1_000_000, 1500));
+		assertEquals(WorldImageStorage.StoreResult.PLAYER_QUOTA_EXCEEDED,
+				storage.storeIfAbsentDetailed(HASH_2, bytes, 64, 64, alice, "alice", 1_000_000, 1500));
+		// Another player is not affected
+		assertEquals(WorldImageStorage.StoreResult.CREATED,
+				storage.storeIfAbsentDetailed(HASH_2, bytes, 64, 64, bob, "bob", 1_000_000, 1500));
+		assertTrue(storage.deleteImage(HASH_1));
+		assertEquals(0, storage.getUploaderBytes(alice));
+
+		// Usage is rebuilt from index.json after a restart
+		storage.flushIndex();
+		WorldImageStorage reloaded = new WorldImageStorage(tempDir);
+		assertEquals(1024, reloaded.getUploaderBytes(bob));
+	}
+
+	@Test
+	void prunesOnlyStaleDrafts(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		UUID oldDraft = UUID.randomUUID();
+		UUID freshDraft = UUID.randomUUID();
+		assertTrue(storage.storeDraft(oldDraft, new byte[100], 1_000_000));
+		assertTrue(storage.storeDraft(freshDraft, new byte[100], 1_000_000));
+		java.nio.file.Files.setLastModifiedTime(tempDir.resolve("drafts").resolve(oldDraft + ".png"),
+				java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 40L * 24 * 3600 * 1000));
+		WorldImageStorage.PruneResult r = storage.pruneDrafts(30L * 24 * 3600 * 1000);
+		assertEquals(1, r.files());
+		assertTrue(storage.readDraft(oldDraft).isEmpty());
+		assertTrue(storage.readDraft(freshDraft).isPresent());
+		assertEquals(100, storage.getTotalBytes());
+	}
 }

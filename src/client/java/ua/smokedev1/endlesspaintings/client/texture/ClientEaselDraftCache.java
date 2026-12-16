@@ -23,11 +23,22 @@ public final class ClientEaselDraftCache {
 	public record DraftEntry(ResourceLocation textureId, DynamicTexture texture, PaintingSize size, byte[] pngBytes, int width, int height) {
 	}
 
+	private static final long RESYNC_REQUEST_INTERVAL_MS = 10_000L;
+
 	private final Map<BlockPos, DraftEntry> drafts = new HashMap<>();
+	/** Finished-painting hashes of non-public easels, received only when this player may see them. */
+	private final Map<BlockPos, String> artworkHashes = new HashMap<>();
+	private final Map<BlockPos, Long> lastRequestMs = new HashMap<>();
 
 	public synchronized void onSyncOnRenderThread(EaselDraftSyncPayload payload) {
 		BlockPos pos = payload.easelPos().immutable();
 		removeOnRenderThread(pos);
+		String hash = payload.artworkHash();
+		if (hash != null && ua.smokedev1.endlesspaintings.data.PaintingData.isValidHash(hash)) {
+			artworkHashes.put(pos, hash);
+		} else {
+			artworkHashes.remove(pos);
+		}
 
 		byte[] bytes = payload.draftPngBytes();
 		if (bytes == null || bytes.length == 0) {
@@ -49,6 +60,23 @@ public final class ClientEaselDraftCache {
 		return drafts.get(pos);
 	}
 
+	public synchronized @Nullable String getArtworkHash(BlockPos pos) {
+		return artworkHashes.get(pos);
+	}
+
+	/**
+	 * Returns true if the caller should ask the server for this easel's data now: at most once per
+	 * {@value #RESYNC_REQUEST_INTERVAL_MS} ms per easel.
+	 */
+	public synchronized boolean shouldRequest(BlockPos pos) {
+		long now = System.currentTimeMillis();
+		Long last = lastRequestMs.get(pos);
+		if (last != null && now - last < RESYNC_REQUEST_INTERVAL_MS) return false;
+		if (lastRequestMs.size() > 4096) lastRequestMs.clear();
+		lastRequestMs.put(pos.immutable(), now);
+		return true;
+	}
+
 	public synchronized void clearAllOnRenderThread() {
 		Minecraft mc = Minecraft.getInstance();
 		TextureManager tm = mc != null ? mc.getTextureManager() : null;
@@ -56,6 +84,8 @@ public final class ClientEaselDraftCache {
 			release(tm, entry);
 		}
 		drafts.clear();
+		artworkHashes.clear();
+		lastRequestMs.clear();
 	}
 
 	private void removeOnRenderThread(BlockPos pos) {

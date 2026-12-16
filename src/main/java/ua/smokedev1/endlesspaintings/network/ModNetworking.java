@@ -47,10 +47,26 @@ public final class ModNetworking {
 	private static final Map<UUID, Long> LAST_FINISH_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_ADMIN_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_ACCESS_MS = new ConcurrentHashMap<>();
-	private static final Map<UUID, Long> LAST_PAINT_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_ALBUM_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_PALETTE_MS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_IMAGE_REQ_MS = new ConcurrentHashMap<>();
+	private static final Map<UUID, int[]> EASEL_SYNC_REQ_WINDOW = new ConcurrentHashMap<>();
+	/** Paint deltas are summed per player and applied once per tick instead of dropping fast packets. */
+	private static final Map<UUID, PendingPaint> PENDING_PAINT = new ConcurrentHashMap<>();
+	/** Latest draft save that arrived inside the rate-limit window; processed once the window has passed. */
+	private static final Map<UUID, DraftJob> PENDING_DRAFTS = new ConcurrentHashMap<>();
+	private static final long DRAFT_MIN_INTERVAL_MS = 200L;
+	private static final int INDEX_FLUSH_INTERVAL_TICKS = 100;
+	/** Drafts may use this much space beyond the global quota so a full gallery never discards work in progress. */
+	private static final long DRAFT_QUOTA_HEADROOM_BYTES = 16L * 1024L * 1024L;
+	private static int ticksSinceIndexFlush = 0;
+
+	private record PendingPaint(BlockPos easelPos, int delta) {
+	}
+
+	private record DraftJob(UUID playerUuid, net.minecraft.server.level.ServerLevel level, BlockPos easelPos,
+							long expectedGen, PaintingSize size, byte[] rawBytes, String authorName) {
+	}
 
 	private ModNetworking() {
 	}
@@ -68,6 +84,8 @@ public final class ModNetworking {
 		PayloadTypeRegistry.playC2S().register(ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload.TYPE,
 				ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(SyncPaletteItemPayload.TYPE, SyncPaletteItemPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload.TYPE,
+				ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload.STREAM_CODEC);
 
 		// S2C Payloads
 		PayloadTypeRegistry.playS2C().register(EaselDraftSyncPayload.TYPE, EaselDraftSyncPayload.STREAM_CODEC);
@@ -90,6 +108,8 @@ public final class ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(ua.smokedev1.endlesspaintings.network.payload.AlbumActionPayload.TYPE,
 				ModNetworking::handleAlbumAction);
 		ServerPlayNetworking.registerGlobalReceiver(SyncPaletteItemPayload.TYPE, ModNetworking::handleSyncPaletteItem);
+		ServerPlayNetworking.registerGlobalReceiver(ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload.TYPE,
+				ModNetworking::handleRequestEaselSync);
 
 		ServerLifecycleEvents.SERVER_STARTED.register(ModNetworking::onServerStarted);
 		ServerLifecycleEvents.SERVER_STOPPING.register(ModNetworking::onServerStopping);
@@ -102,10 +122,12 @@ public final class ModNetworking {
 			LAST_FINISH_MS.remove(pid);
 			LAST_ADMIN_MS.remove(pid);
 			LAST_ACCESS_MS.remove(pid);
-			LAST_PAINT_MS.remove(pid);
 			LAST_ALBUM_MS.remove(pid);
 			LAST_PALETTE_MS.remove(pid);
 			LAST_IMAGE_REQ_MS.remove(pid);
+			EASEL_SYNC_REQ_WINDOW.remove(pid);
+			PENDING_PAINT.remove(pid);
+			PENDING_DRAFTS.remove(pid);
 			ImageTransferManager tm = transferManager;
 			ExecutorService io = diskIoExecutor;
 			if (tm != null) {
@@ -123,7 +145,7 @@ public final class ModNetworking {
 		if (base == null) return;
 		if (base.canAccess(player)) {
 			ServerPlayNetworking.send(player, new EaselDraftSyncPayload(
-					base.getBlockPos(), (byte) base.getDraftSize().ordinal(), base.getDraftPngBytes()));
+					base.getBlockPos(), (byte) base.getDraftSize().ordinal(), base.getDraftPngBytes(), base.getDisplayedArtworkHash()));
 		} else {
 			ServerPlayNetworking.send(player, new EaselDraftSyncPayload(
 					base.getBlockPos(), (byte) 0, new byte[0]));
@@ -136,12 +158,14 @@ public final class ModNetworking {
 		BlockPos pos = base.getBlockPos();
 		byte sizeIdx = (byte) base.getDraftSize().ordinal();
 		byte[] bytes = base.getDraftPngBytes();
+		String artworkHash = base.getDisplayedArtworkHash();
+		base.markArtworkHashSent(artworkHash);
 
 		for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
 			if (viewer.level() != base.getLevel()) continue;
 			if (viewer.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 96.0 * 96.0) continue;
 			if (base.canAccess(viewer)) {
-				ServerPlayNetworking.send(viewer, new EaselDraftSyncPayload(pos, sizeIdx, bytes));
+				ServerPlayNetworking.send(viewer, new EaselDraftSyncPayload(pos, sizeIdx, bytes, artworkHash));
 			} else {
 				ServerPlayNetworking.send(viewer, new EaselDraftSyncPayload(pos, (byte) 0, new byte[0]));
 			}
@@ -213,15 +237,32 @@ public final class ModNetworking {
 				}),
 				System::currentTimeMillis
 		);
+		ticksSinceIndexFlush = 0;
+		int retentionDays = EndlessPaintingsMod.getServerConfig().draftRetentionDays();
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		if (retentionDays > 0 && storage != null) {
+			submitIo(diskIoExecutor, () -> {
+				WorldImageStorage.PruneResult r = storage.pruneDrafts(TimeUnit.DAYS.toMillis(retentionDays));
+				if (r.files() > 0) {
+					EndlessPaintingsMod.LOGGER.info("Pruned {} unfinished-painting drafts ({} bytes) unused for over {} days",
+							r.files(), r.bytes(), retentionDays);
+				}
+			});
+		}
 	}
 
 	private static void onServerStopping(MinecraftServer server) {
+		// Apply work that was waiting for the next tick before the executor stops
+		drainPendingPaint(server);
+		for (DraftJob job : PENDING_DRAFTS.values()) {
+			processDraftJob(server, job);
+		}
+		PENDING_DRAFTS.clear();
 		TRANSFER_TICK_IN_FLIGHT.set(false);
 		LAST_DRAFT_MS.clear();
 		LAST_FINISH_MS.clear();
 		LAST_ADMIN_MS.clear();
 		LAST_ACCESS_MS.clear();
-		LAST_PAINT_MS.clear();
 		LAST_ALBUM_MS.clear();
 		LAST_PALETTE_MS.clear();
 		LAST_IMAGE_REQ_MS.clear();
@@ -230,7 +271,37 @@ public final class ModNetworking {
 		if (tm != null) tm.clearAll();
 		ExecutorService io = diskIoExecutor;
 		diskIoExecutor = null;
-		if (io != null) io.shutdownNow();
+		if (io != null) {
+			// Let queued draft writes finish instead of discarding them
+			io.shutdown();
+			try {
+				if (!io.awaitTermination(10, TimeUnit.SECONDS)) {
+					EndlessPaintingsMod.LOGGER.warn("Endless Paintings disk tasks did not finish within 10 s; remaining tasks dropped");
+					io.shutdownNow();
+				}
+			} catch (InterruptedException e) {
+				io.shutdownNow();
+				Thread.currentThread().interrupt();
+			}
+			// Apply results (draft updates, finished paintings) that the drained tasks handed back to this thread
+			try {
+				for (int i = 0; i < 10_000 && server.pollTask(); i++) {
+					// drain queued tasks
+				}
+			} catch (Exception e) {
+				EndlessPaintingsMod.LOGGER.warn("Failed to apply pending Endless Paintings tasks on shutdown: {}", e.getMessage());
+			}
+		}
+		EASEL_SYNC_REQ_WINDOW.clear();
+		PENDING_PAINT.clear();
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		if (storage != null) storage.flushIndex();
+	}
+
+	/** Runs a task on the mod's disk thread. Returns false if the server is not running or the queue is full. */
+	public static boolean submitDiskTask(Runnable task) {
+		ExecutorService io = diskIoExecutor;
+		return io != null && submitIo(io, task);
 	}
 
 	private static boolean submitIo(ExecutorService io, Runnable task) {
@@ -253,6 +324,25 @@ public final class ModNetworking {
 	}
 
 	private static void onServerTick(MinecraftServer server) {
+		drainPendingPaint(server);
+		if (!PENDING_DRAFTS.isEmpty()) {
+			long now = System.currentTimeMillis();
+			for (Map.Entry<UUID, DraftJob> e : PENDING_DRAFTS.entrySet()) {
+				Long last = LAST_DRAFT_MS.get(e.getKey());
+				if (last == null || now - last >= DRAFT_MIN_INTERVAL_MS) {
+					if (PENDING_DRAFTS.remove(e.getKey(), e.getValue())) {
+						LAST_DRAFT_MS.put(e.getKey(), now);
+						processDraftJob(server, e.getValue());
+					}
+				}
+			}
+		}
+		if (++ticksSinceIndexFlush >= INDEX_FLUSH_INTERVAL_TICKS) {
+			ticksSinceIndexFlush = 0;
+			WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+			ExecutorService flushIo = diskIoExecutor;
+			if (storage != null && flushIo != null) submitIo(flushIo, storage::flushIndex);
+		}
 		ImageTransferManager tm = transferManager;
 		ExecutorService io = diskIoExecutor;
 		if (tm != null && io != null && TRANSFER_TICK_IN_FLIGHT.compareAndSet(false, true)) {
@@ -273,8 +363,17 @@ public final class ModNetworking {
 		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
 		ExecutorService io = diskIoExecutor;
 		if (storage == null || io == null || draftId == null || pngBytes == null || pngBytes.length == 0) return;
-		long quota = EndlessPaintingsMod.getServerConfig().diskQuotaBytes();
-		submitIo(io, () -> storage.storeDraft(draftId, pngBytes, quota));
+		long quota = EndlessPaintingsMod.getServerConfig().diskQuotaBytes() + DRAFT_QUOTA_HEADROOM_BYTES;
+		Runnable write = () -> {
+			if (!storage.storeDraft(draftId, pngBytes, quota)) {
+				EndlessPaintingsMod.LOGGER.warn("Could not save unfinished-painting draft {} ({} bytes): storage full or write error",
+						draftId, pngBytes.length);
+			}
+		};
+		if (!submitIo(io, write)) {
+			// Queue full: write on this thread rather than lose the player's work
+			write.run();
+		}
 	}
 
 	public static void deleteDraftAsync(UUID draftId) {
@@ -328,9 +427,6 @@ public final class ModNetworking {
 	private static void handleSaveDraft(SaveEaselDraftPayload payload, ServerPlayNetworking.Context context) {
 		ServerPlayer player = context.player();
 		MinecraftServer server = context.server();
-		if (!allowRateLimited(LAST_DRAFT_MS, player.getUUID(), 200L)) {
-			return;
-		}
 		if (!hasCreatePermission(player)) {
 			return;
 		}
@@ -344,54 +440,76 @@ public final class ModNetworking {
 		}
 		int sizeIdx = payload.sizeIndex();
 		if (sizeIdx < 0 || sizeIdx >= PaintingSize.values().length) return;
-		PaintingSize size = PaintingSize.values()[sizeIdx];
 		BlockPos easelPos = menu.getEaselPos().immutable();
 		net.minecraft.server.level.ServerLevel easelLevel = player.serverLevel();
-		int containerId = menu.containerId;
 		BlockEntity initialBe = easelLevel.getBlockEntity(easelPos);
 		if (!(initialBe instanceof EaselBlockEntity initialEasel) || !initialEasel.canAccess(player)) {
 			return;
 		}
-		long expectedGen = initialEasel.getInputGeneration();
-		UUID playerUuid = player.getUUID();
-		byte[] rawBytes = payload.pngBytes();
-
-		ExecutorService io = diskIoExecutor;
-		if (io == null) return;
-
-		if (rawBytes.length == 0) {
-			initialEasel.setDraft(size, new byte[0]);
-			broadcastDraftPrivacyAware(server, initialEasel);
+		// Everything the apply step needs is captured now, while the menu is open, so a save sent just before
+		// the screen closes is still applied (the canvas is identified by its input generation).
+		DraftJob job = new DraftJob(player.getUUID(), easelLevel, easelPos, initialEasel.getInputGeneration(),
+				PaintingSize.values()[sizeIdx], payload.pngBytes(), player.getGameProfile().getName());
+		if (!allowRateLimited(LAST_DRAFT_MS, player.getUUID(), DRAFT_MIN_INTERVAL_MS)) {
+			// Keep only the newest save; the tick handler sends it once the window has passed
+			PENDING_DRAFTS.put(player.getUUID(), job);
 			return;
 		}
+		PENDING_DRAFTS.remove(player.getUUID());
+		processDraftJob(server, job);
+	}
 
-		// Validate & clean-reencode WIP draft off main thread (ZERO disk writes while painting!)
-		String authorName = player.getGameProfile().getName();
-		submitIo(io, () -> {
+	private static void processDraftJob(MinecraftServer server, DraftJob job) {
+		if (job.rawBytes().length == 0) {
+			BlockEntity be = job.level().getBlockEntity(job.easelPos());
+			if (be instanceof EaselBlockEntity easel && easel.getInputGeneration() == job.expectedGen()) {
+				easel.setDraft(job.size(), new byte[0]);
+				broadcastDraftPrivacyAware(server, easel);
+			}
+			return;
+		}
+		ExecutorService io = diskIoExecutor;
+		Runnable validate = () -> {
+			ImageValidatorAndEncoder.EncodedImage clean;
 			try {
-				ImageValidatorAndEncoder.EncodedImage clean = ImageValidatorAndEncoder.validateAndEncode(
-						rawBytes, 128, 128, 16_384L, 128, 3000);
-				if (clean.pngBytes().length > SaveEaselDraftPayload.MAX_DRAFT_PNG_BYTES) return;
-				int draftPainted = ImageValidatorAndEncoder.countPaintedPixels(clean.pngBytes());
-				server.execute(() -> {
-					ServerPlayer current = server.getPlayerList().getPlayer(playerUuid);
-					if (current == null || current.level() != easelLevel) return;
-					if (!(current.containerMenu instanceof EaselMenu currentMenu)
-							|| currentMenu.containerId != containerId
-							|| !currentMenu.stillValid(current)) {
-						return;
-					}
-					BlockEntity be = easelLevel.getBlockEntity(easelPos);
-					if (be instanceof EaselBlockEntity easel
-							&& easel.stillValid(current)
-							&& easel.getInputGeneration() == expectedGen
-							&& !easel.getItem(EaselBlockEntity.SLOT_INPUT).isEmpty()) {
-						easel.setDraft(size, clean.pngBytes());
-						easel.ensureUnfinishedInputItem(size, playerUuid, authorName, clean.width(), clean.height(), draftPainted);
-						broadcastDraftPrivacyAware(server, easel);
-					}
-				});
-			} catch (Exception ignored) {
+				clean = ImageValidatorAndEncoder.validateAndEncode(job.rawBytes(), 128, 128, 16_384L, 128, 3000);
+			} catch (java.util.concurrent.RejectedExecutionException e) {
+				notifyPlayer(server, job.playerUuid(), "error.endless_paintings.server_busy");
+				return;
+			} catch (Exception e) {
+				notifyPlayer(server, job.playerUuid(), "error.endless_paintings.draft_invalid");
+				return;
+			}
+			if (clean.pngBytes().length > SaveEaselDraftPayload.MAX_DRAFT_PNG_BYTES) {
+				notifyPlayer(server, job.playerUuid(), "error.endless_paintings.draft_too_large");
+				return;
+			}
+			int draftPainted = ImageValidatorAndEncoder.countPaintedPixels(clean.pngBytes());
+			server.execute(() -> {
+				ServerPlayer current = server.getPlayerList().getPlayer(job.playerUuid());
+				if (current == null || current.level() != job.level()) return;
+				BlockEntity be = job.level().getBlockEntity(job.easelPos());
+				// The menu may already be closed (final save on close); access, distance and canvas identity still apply
+				if (be instanceof EaselBlockEntity easel
+						&& easel.stillValid(current)
+						&& easel.getInputGeneration() == job.expectedGen()
+						&& !easel.getItem(EaselBlockEntity.SLOT_INPUT).isEmpty()) {
+					easel.setDraft(job.size(), clean.pngBytes());
+					easel.ensureUnfinishedInputItem(job.size(), job.playerUuid(), job.authorName(), clean.width(), clean.height(), draftPainted);
+					broadcastDraftPrivacyAware(server, easel);
+				}
+			});
+		};
+		if (io == null || !submitIo(io, validate)) {
+			notifyPlayer(server, job.playerUuid(), "error.endless_paintings.server_busy");
+		}
+	}
+
+	private static void notifyPlayer(MinecraftServer server, UUID playerUuid, String translationKey, Object... args) {
+		server.execute(() -> {
+			ServerPlayer p = server.getPlayerList().getPlayer(playerUuid);
+			if (p != null) {
+				p.displayClientMessage(Component.translatable(translationKey, args).withStyle(ChatFormatting.RED), true);
 			}
 		});
 	}
@@ -438,22 +556,28 @@ public final class ModNetworking {
 		ExecutorService io = diskIoExecutor;
 		if (storage == null || io == null || rawBytes.length == 0) return;
 		long diskQuota = EndlessPaintingsMod.getServerConfig().diskQuotaBytes();
+		long perPlayerQuota = EndlessPaintingsMod.getServerConfig().perPlayerQuotaBytes();
 
 		// Off-main-thread PNG validation, re-encoding, and deduplicated disk save
-		submitIo(io, () -> {
+		boolean queued = submitIo(io, () -> {
 			ImageValidatorAndEncoder.EncodedImage encoded;
 			try {
 				encoded = ImageValidatorAndEncoder.validateAndEncode(rawBytes, 128, 128, 16_384L, 128, 5000);
+			} catch (java.util.concurrent.RejectedExecutionException e) {
+				notifyPlayer(server, playerUuid, "error.endless_paintings.server_busy");
+				return;
 			} catch (Exception e) {
+				notifyPlayer(server, playerUuid, "error.endless_paintings.draft_invalid");
 				return;
 			}
 			int paintedPixels = ImageValidatorAndEncoder.countPaintedPixels(encoded.pngBytes());
 			WorldImageStorage.StoreResult storeResult;
 			try {
 				storeResult = storage.storeIfAbsentDetailed(encoded.sha256(), encoded.pngBytes(), encoded.width(), encoded.height(),
-						playerUuid, playerName, diskQuota);
+						playerUuid, playerName, diskQuota, perPlayerQuota);
 			} catch (Exception e) {
 				EndlessPaintingsMod.LOGGER.warn("Failed to store hand-painted image: {}", e.getMessage());
+				notifyPlayer(server, playerUuid, "error.endless_paintings.save_failed");
 				return;
 			}
 
@@ -473,6 +597,14 @@ public final class ModNetworking {
 					current.displayClientMessage(Component.translatable("error.endless_paintings.disk_full").withStyle(ChatFormatting.RED), true);
 					return;
 				}
+				if (storeResult == WorldImageStorage.StoreResult.PLAYER_QUOTA_EXCEEDED) {
+					current.displayClientMessage(Component.translatable("error.endless_paintings.player_quota_full").withStyle(ChatFormatting.RED), true);
+					return;
+				}
+				if (storeResult == WorldImageStorage.StoreResult.BANNED) {
+					current.displayClientMessage(Component.translatable("error.endless_paintings.image_banned").withStyle(ChatFormatting.RED), true);
+					return;
+				}
 				if (!(current.containerMenu instanceof EaselMenu currentMenu)
 						|| currentMenu.containerId != containerId
 						|| !currentMenu.stillValid(current)) {
@@ -485,6 +617,11 @@ public final class ModNetworking {
 						|| easel.getInputGeneration() != expectedGen) {
 					rollbackCreated.run();
 					return;
+				}
+				// Apply paint the client already spent but that is still waiting for the tick, so it is not charged twice
+				PendingPaint pendingPaint = PENDING_PAINT.remove(current.getUUID());
+				if (pendingPaint != null) {
+					applyPaintDelta(current, pendingPaint.easelPos(), pendingPaint.delta());
 				}
 				// Server-authoritative paint enforcement for Survival players without an infinite bucket
 				if (!current.hasInfiniteMaterials() && !easel.isInfiniteBucket()) {
@@ -529,6 +666,9 @@ public final class ModNetworking {
 				}
 			});
 		});
+		if (!queued) {
+			player.displayClientMessage(Component.translatable("error.endless_paintings.server_busy").withStyle(ChatFormatting.RED), true);
+		}
 	}
 
 	private static void handleUpdateAccess(UpdateEaselAccessPayload payload, ServerPlayNetworking.Context context) {
@@ -637,26 +777,45 @@ public final class ModNetworking {
 		}
 		if (!PaintingData.isValidHash(hash)) return;
 
-		if (action == AdminPaintingActionPayload.ACTION_BAN) {
-			if (storage.ban(hash, "Admin GUI", player.getGameProfile().getName())) {
-				broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_BANNED);
-			}
-			sendAdminGallery(player);
-		} else if (action == AdminPaintingActionPayload.ACTION_UNBAN) {
-			if (storage.unban(hash)) {
-				broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_AVAILABLE);
-			}
-			sendAdminGallery(player);
-		} else if (action == AdminPaintingActionPayload.ACTION_DELETE) {
-			if (storage.deleteImage(hash)) {
-				ImageTransferManager tm = transferManager;
-				if (tm != null) tm.cancelHash(hash);
-				ImageMissingPayload missing = new ImageMissingPayload(hash, ImageMissingPayload.REASON_NOT_FOUND);
-				for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-					ServerPlayNetworking.send(viewer, missing);
+		if (action == AdminPaintingActionPayload.ACTION_BAN
+				|| action == AdminPaintingActionPayload.ACTION_UNBAN
+				|| action == AdminPaintingActionPayload.ACTION_DELETE) {
+			ExecutorService io = diskIoExecutor;
+			if (io == null) return;
+			UUID adminUuid = player.getUUID();
+			String adminName = player.getGameProfile().getName();
+			// File and JSON writes run on the disk thread; results are applied back on the server thread
+			boolean queued = submitIo(io, () -> {
+				boolean changed;
+				if (action == AdminPaintingActionPayload.ACTION_BAN) {
+					changed = storage.ban(hash, "Admin GUI", adminName);
+				} else if (action == AdminPaintingActionPayload.ACTION_UNBAN) {
+					changed = storage.unban(hash);
+				} else {
+					changed = storage.deleteImage(hash);
 				}
+				server.execute(() -> {
+					if (changed) {
+						if (action == AdminPaintingActionPayload.ACTION_BAN) {
+							broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_BANNED);
+						} else if (action == AdminPaintingActionPayload.ACTION_UNBAN) {
+							broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_AVAILABLE);
+						} else {
+							ImageTransferManager tm = transferManager;
+							if (tm != null) tm.cancelHash(hash);
+							ImageMissingPayload missing = new ImageMissingPayload(hash, ImageMissingPayload.REASON_NOT_FOUND);
+							for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+								ServerPlayNetworking.send(viewer, missing);
+							}
+						}
+					}
+					ServerPlayer admin = server.getPlayerList().getPlayer(adminUuid);
+					if (admin != null) sendAdminGallery(admin);
+				});
+			});
+			if (!queued) {
+				player.displayClientMessage(Component.translatable("error.endless_paintings.server_busy").withStyle(ChatFormatting.RED), true);
 			}
-			sendAdminGallery(player);
 		} else if (action == AdminPaintingActionPayload.ACTION_GIVE_COPY) {
 			Optional<WorldImageStorage.ImageMeta> meta = storage.getMeta(hash);
 			int wPx = meta.map(WorldImageStorage.ImageMeta::width).orElse(64);
@@ -694,47 +853,86 @@ public final class ModNetworking {
 		if (rawDelta == 0 || player.hasInfiniteMaterials() || player.isSpectator()) {
 			return;
 		}
-		if (!allowRateLimited(LAST_PAINT_MS, player.getUUID(), 40L)) {
+		int clamped = net.minecraft.util.Mth.clamp(rawDelta, -1_000_000, 1_000_000);
+		BlockPos pos = payload.easelPos().immutable();
+		// Sum deltas and apply them once per tick: fast strokes and undo refunds are never dropped
+		PENDING_PAINT.compute(player.getUUID(), (k, prev) -> {
+			if (prev != null && prev.easelPos().equals(pos)) {
+				long sum = (long) prev.delta() + clamped;
+				return new PendingPaint(pos, (int) Math.max(-1_000_000L, Math.min(1_000_000L, sum)));
+			}
+			if (prev != null) {
+				context.server().execute(() -> applyPaintDelta(player, prev.easelPos(), prev.delta()));
+			}
+			return new PendingPaint(pos, clamped);
+		});
+	}
+
+	private static void drainPendingPaint(MinecraftServer server) {
+		if (PENDING_PAINT.isEmpty()) return;
+		for (UUID pid : java.util.List.copyOf(PENDING_PAINT.keySet())) {
+			PendingPaint pending = PENDING_PAINT.remove(pid);
+			ServerPlayer player = server.getPlayerList().getPlayer(pid);
+			if (pending != null && player != null && pending.delta() != 0) {
+				applyPaintDelta(player, pending.easelPos(), pending.delta());
+			}
+		}
+	}
+
+	private static void applyPaintDelta(ServerPlayer player, BlockPos easelPos, int delta) {
+		if (player.hasInfiniteMaterials() || player.isSpectator()) return;
+		// The menu may already be closed (the client flushes its last delta on close), so check the easel itself:
+		// access and reach, as for opening it.
+		if (!player.level().isLoaded(easelPos)
+				|| !(player.level().getBlockEntity(easelPos) instanceof EaselBlockEntity easel)
+				|| !easel.stillValid(player)) {
 			return;
 		}
-		int clamped = net.minecraft.util.Mth.clamp(rawDelta, -1_000_000, 1_000_000);
-		context.server().execute(() -> {
-			if (!(player.containerMenu instanceof ua.smokedev1.endlesspaintings.menu.EaselMenu menu)) {
-				return;
-			}
-			if (!menu.getEaselPos().equals(payload.easelPos()) || !menu.stillValid(player)) {
-				return;
-			}
-			if (!(player.level().getBlockEntity(payload.easelPos()) instanceof EaselBlockEntity easel)) {
-				return;
-			}
-			EaselBlockEntity base = easel.resolveLower();
-			if (base == null || !base.canAccess(player) || base.isInfiniteBucket()) {
-				return;
-			}
-			if (clamped < 0) {
-				int spend = Math.min(-clamped, base.getPaintLevel());
-				if (spend > 0) {
-					int applied = -base.adjustPaint(-spend);
-					if (applied > 0) {
-						base.setSessionSpentPaint(base.getSessionSpentPaint() + applied);
-					}
-				}
-			} else {
-				if (!EndlessPaintingsMod.getServerConfig().refundPaintOnUndo()) {
-					return;
-				}
-				// Anti-exploit: Undo refunds can never exceed paint actually spent on this easel session
-				int maxRefund = base.getSessionSpentPaint();
-				int refund = Math.min(clamped, maxRefund);
-				if (refund > 0) {
-					int applied = base.adjustPaint(refund);
-					if (applied > 0) {
-						base.setSessionSpentPaint(maxRefund - applied);
-					}
+		EaselBlockEntity base = easel.resolveLower();
+		if (base == null || !base.canAccess(player) || base.isInfiniteBucket()) {
+			return;
+		}
+		if (delta < 0) {
+			int spend = Math.min(-delta, base.getPaintLevel());
+			if (spend > 0) {
+				int applied = -base.adjustPaint(-spend);
+				if (applied > 0) {
+					base.setSessionSpentPaint(base.getSessionSpentPaint() + applied);
 				}
 			}
-		});
+		} else {
+			if (!EndlessPaintingsMod.getServerConfig().refundPaintOnUndo()) {
+				return;
+			}
+			// Anti-exploit: Undo refunds can never exceed paint actually spent on this easel session
+			int maxRefund = base.getSessionSpentPaint();
+			int refund = Math.min(delta, maxRefund);
+			if (refund > 0) {
+				int applied = base.adjustPaint(refund);
+				if (applied > 0) {
+					base.setSessionSpentPaint(maxRefund - applied);
+				}
+			}
+		}
+	}
+
+	private static void handleRequestEaselSync(ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload payload,
+											   ServerPlayNetworking.Context context) {
+		ServerPlayer player = context.player();
+		// At most 32 requests per 2 s window per player
+		long nowWindow = System.currentTimeMillis() / 2000L;
+		int[] window = EASEL_SYNC_REQ_WINDOW.computeIfAbsent(player.getUUID(), k -> new int[]{0, 0});
+		if (window[0] != (int) nowWindow) {
+			window[0] = (int) nowWindow;
+			window[1] = 0;
+		}
+		if (++window[1] > 32) return;
+		BlockPos pos = payload.easelPos();
+		if (!player.level().isLoaded(pos)) return;
+		if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 96.0 * 96.0) return;
+		if (player.level().getBlockEntity(pos) instanceof EaselBlockEntity easel) {
+			sendDraftToPlayer(player, easel);
+		}
 	}
 
 	private static void handleChunkAck(ImageChunkAckPayload payload, ServerPlayNetworking.Context context) {

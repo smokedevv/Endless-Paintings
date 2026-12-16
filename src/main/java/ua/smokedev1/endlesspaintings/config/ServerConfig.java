@@ -28,13 +28,24 @@ public record ServerConfig(
 		CreatePermission createPermission,
 		int adminPermissionLevel,
 		List<String> allowedFrameStyles,
-		boolean refundPaintOnUndo
+		boolean refundPaintOnUndo,
+		long perPlayerQuotaBytes,
+		int draftRetentionDays
 ) {
+	/** Default per-player image budget: 64 MiB. 0 disables the per-player check. */
+	public static final long DEFAULT_PER_PLAYER_QUOTA_BYTES = 67_108_864L;
+
 	private static final Logger LOGGER = LoggerFactory.getLogger(EndlessPaintingsMod.MOD_ID + "/config");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
 	public ServerConfig {
 		allowedFrameStyles = sanitizeAllowedFrameStyles(allowedFrameStyles);
+	}
+
+	public ServerConfig(long diskQuotaBytes, CreatePermission createPermission, int adminPermissionLevel,
+						List<String> allowedFrameStyles, boolean refundPaintOnUndo) {
+		this(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrameStyles, refundPaintOnUndo,
+				DEFAULT_PER_PLAYER_QUOTA_BYTES, 0);
 	}
 
 	public ServerConfig(long diskQuotaBytes, CreatePermission createPermission, int adminPermissionLevel) {
@@ -57,7 +68,9 @@ public record ServerConfig(
 				CreatePermission.ALL,
 				2,
 				FrameStyle.allIds(),
-				true
+				true,
+				DEFAULT_PER_PLAYER_QUOTA_BYTES,
+				0
 		);
 	}
 
@@ -142,7 +155,10 @@ public record ServerConfig(
 				? sanitizeAllowedFrameStyles(raw.allowedFrameStyles)
 				: def.allowedFrameStyles;
 		boolean refundPaintOnUndo = raw.refundPaintOnUndo != null ? raw.refundPaintOnUndo : def.refundPaintOnUndo;
-		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrames, refundPaintOnUndo);
+		long perPlayerQuotaBytes = clampLong("perPlayerQuotaBytes", raw.perPlayerQuotaBytes, def.perPlayerQuotaBytes, 0L, 10_737_418_240L);
+		int draftRetentionDays = clampInt("draftRetentionDays", raw.draftRetentionDays, def.draftRetentionDays, 0, 36_500);
+		return new ServerConfig(diskQuotaBytes, createPermission, adminPermissionLevel, allowedFrames, refundPaintOnUndo,
+				perPlayerQuotaBytes, draftRetentionDays);
 	}
 
 	private static List<String> sanitizeAllowedFrameStyles(List<String> raw) {
@@ -201,6 +217,10 @@ public record ServerConfig(
 		Integer adminPermissionLevel;
 		List<String> allowedFrameStyles;
 		Boolean refundPaintOnUndo;
+		/** Max bytes of stored images per uploader; 0 = no per-player limit. */
+		Long perPlayerQuotaBytes;
+		/** Delete unfinished-painting drafts not opened for this many days (checked at server start); 0 = never. */
+		Integer draftRetentionDays;
 
 		static RawConfig from(ServerConfig cfg) {
 			RawConfig raw = new RawConfig();
@@ -209,6 +229,8 @@ public record ServerConfig(
 			raw.adminPermissionLevel = cfg.adminPermissionLevel;
 			raw.allowedFrameStyles = new ArrayList<>(cfg.allowedFrameStyles);
 			raw.refundPaintOnUndo = cfg.refundPaintOnUndo;
+			raw.perPlayerQuotaBytes = cfg.perPlayerQuotaBytes;
+			raw.draftRetentionDays = cfg.draftRetentionDays;
 			return raw;
 		}
 	}

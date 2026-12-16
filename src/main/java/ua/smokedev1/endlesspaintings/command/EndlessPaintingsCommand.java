@@ -54,6 +54,9 @@ public final class EndlessPaintingsCommand {
 				.then(Commands.literal("unban")
 						.then(Commands.argument("hash", StringArgumentType.word())
 								.executes(ctx -> unbanImage(ctx.getSource(), StringArgumentType.getString(ctx, "hash")))))
+				.then(Commands.literal("prune-drafts")
+						.then(Commands.argument("days", IntegerArgumentType.integer(1, 36_500))
+								.executes(ctx -> pruneDrafts(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "days")))))
 				.then(Commands.literal("reload")
 						.executes(ctx -> reloadConfig(ctx.getSource())))
 		);
@@ -235,6 +238,28 @@ public final class EndlessPaintingsCommand {
 		ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
 				source.getServer(), hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_AVAILABLE);
 		source.sendSuccess(() -> Component.literal("Unbanned painting hash " + hash.substring(0, 12) + "..."), true);
+		return 1;
+	}
+
+	/** Deletes unfinished-painting drafts that no one has saved or opened for the given number of days. */
+	private static int pruneDrafts(CommandSourceStack source, int days) {
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		if (storage == null) {
+			source.sendFailure(Component.literal("World image storage is not initialized."));
+			return 0;
+		}
+		var server = source.getServer();
+		boolean queued = ua.smokedev1.endlesspaintings.network.ModNetworking.submitDiskTask(() -> {
+			WorldImageStorage.PruneResult r = storage.pruneDrafts(java.util.concurrent.TimeUnit.DAYS.toMillis(days));
+			server.execute(() -> source.sendSuccess(() -> Component.literal(String.format(
+					"Pruned %d unfinished-painting drafts (%s) unused for over %d days.",
+					r.files(), formatBytes(r.bytes()), days)), true));
+		});
+		if (!queued) {
+			source.sendFailure(Component.literal("Disk thread is busy; try again in a moment."));
+			return 0;
+		}
+		source.sendSuccess(() -> Component.literal("Pruning drafts older than " + days + " days..."), false);
 		return 1;
 	}
 
