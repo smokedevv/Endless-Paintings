@@ -1,6 +1,7 @@
 plugins {
 	id 'fabric-loom' version "${loom_version}"
 	id 'maven-publish'
+	id 'com.modrinth.minotaur' version '2.8.7'
 }
 
 version = project.mod_version
@@ -88,5 +89,22 @@ jar {
 
 	from("LICENSE") {
 		rename { "${it}_$projectName" }
+	}
+}
+
+modrinth {
+	token = System.getenv("MODRINTH_TOKEN")
+	projectId = project.findProperty("modrinth_id")?.toString() ?: "endless-paintings"
+	versionNumber = project.mod_version
+	versionName = "Endless Paintings ${project.mod_version}"
+	versionType = "release"
+	uploadFile = remapJar
+	additionalFiles = [remapSourcesJar]
+	gameVersions = [project.minecraft_version]
+	loaders = ["fabric"]
+	changelog = System.getenv("CHANGELOG") ?: "Release v${project.mod_version}"
+	syncBodyFrom = rootProject.file("README.md").text
+	dependencies {
+		required.project "fabric-api"
 	}
 }
