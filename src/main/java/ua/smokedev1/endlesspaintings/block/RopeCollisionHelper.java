@@ -283,9 +283,32 @@ public final class RopeCollisionHelper {
 		return true;
 	}
 
+	/**
+	 * Result of scanning the posts around a rope cell. {@code complete} is false when a chunk in range was not
+	 * fully loaded and was skipped, so an empty {@code pairs} does NOT prove the cell is orphaned.
+	 */
+	public record PairScan(List<BlockPos[]> pairs, boolean complete) {
+		/** True only when every chunk in range was read and no rope passes through the cell. */
+		public boolean isOrphan() {
+			return complete && pairs.isEmpty();
+		}
+	}
+
 	/** Finds ALL canonical connected stanchion pairs whose rope passes through {@code spanPos}. */
 	public static List<BlockPos[]> findAllEnclosingPairs(BlockGetter level, BlockPos spanPos) {
+		return scanEnclosingPairs(level, spanPos).pairs();
+	}
+
+	/**
+	 * Same as {@link #findAllEnclosingPairs} but also says whether the scan saw every chunk in range.
+	 * <p>On a {@link Level} this never loads or waits for a chunk: it reads only chunks that are already fully
+	 * loaded ({@code getChunkNow}). Shape queries can arrive from lighting/worldgen worker threads (Starlight on
+	 * C2ME), where a blocking chunk lookup deadlocks the server.
+	 */
+	public static PairScan scanEnclosingPairs(BlockGetter level, BlockPos spanPos) {
 		List<BlockPos[]> found = new ArrayList<>();
+		boolean complete = true;
+		Level lvl = level instanceof Level l ? l : null;
 		BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 		for (int dy = -2; dy <= 2; dy++) {
 			for (int dx = -5; dx <= 5; dx++) {
@@ -293,9 +316,20 @@ public final class RopeCollisionHelper {
 					if (dx == 0 && dy == 0 && dz == 0) continue;
 					if (dx * dx + dy * dy + dz * dz > 26) continue;
 					cursor.set(spanPos.getX() + dx, spanPos.getY() + dy, spanPos.getZ() + dz);
-					if (level instanceof Level lvl && !lvl.isLoaded(cursor)) continue;
-					if (!level.getBlockState(cursor).is(ModBlocks.VELVET_STANCHION)) continue;
-					if (level.getBlockEntity(cursor) instanceof VelvetStanchionBlockEntity be) {
+					BlockGetter source = level;
+					if (lvl != null) {
+						if (lvl.isOutsideBuildHeight(cursor)) continue;
+						net.minecraft.world.level.chunk.LevelChunk chunk = lvl.getChunkSource().getChunkNow(
+								net.minecraft.core.SectionPos.blockToSectionCoord(cursor.getX()),
+								net.minecraft.core.SectionPos.blockToSectionCoord(cursor.getZ()));
+						if (chunk == null) {
+							complete = false;
+							continue;
+						}
+						source = chunk;
+					}
+					if (!source.getBlockState(cursor).is(ModBlocks.VELVET_STANCHION)) continue;
+					if (source.getBlockEntity(cursor) instanceof VelvetStanchionBlockEntity be) {
 						BlockPos p = cursor.immutable();
 						for (BlockPos rel : be.getOffsets()) {
 							if (!VelvetStanchionBlockEntity.isCanonicalOwner(rel)) continue;
@@ -308,7 +342,7 @@ public final class RopeCollisionHelper {
 				}
 			}
 		}
-		return found;
+		return new PairScan(found, complete);
 	}
 
 	/** Returns cached or freshly computed exact outline/collision shape for a {@link VelvetRopeSpanBlock}. */
@@ -317,16 +351,19 @@ public final class RopeCollisionHelper {
 			ConcurrentHashMap<Long, CachedShapes> map = SPAN_CACHE.computeIfAbsent(lvl, k -> new ConcurrentHashMap<>());
 			CachedShapes cached = map.get(pos.asLong());
 			if (cached == null) {
-				List<BlockPos[]> pairs = findAllEnclosingPairs(level, pos);
-				if (pairs.isEmpty()) {
+				PairScan scan = scanEnclosingPairs(level, pos);
+				if (scan.pairs().isEmpty()) {
 					return fallback;
 				}
-				VoxelShape outline = buildRopeShapeInBlock(pos, pairs, false);
-				VoxelShape collision = buildRopeShapeInBlock(pos, pairs, true);
+				VoxelShape outline = buildRopeShapeInBlock(pos, scan.pairs(), false);
+				VoxelShape collision = buildRopeShapeInBlock(pos, scan.pairs(), true);
 				if (outline.isEmpty()) outline = fallback;
 				if (collision.isEmpty()) collision = fallback;
 				cached = new CachedShapes(outline, collision);
-				map.put(pos.asLong(), cached);
+				if (scan.complete()) {
+					// A shape built while a neighbour chunk was still loading may miss a rope: don't keep it
+					map.put(pos.asLong(), cached);
+				}
 			}
 			return forCollision ? cached.collision : cached.outline;
 		}

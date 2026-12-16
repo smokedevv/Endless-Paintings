@@ -336,7 +336,9 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 		if (level.isClientSide) return;
 		for (BlockPos mid : computeSpanCells(posA, posB)) {
 			if (!level.isLoaded(mid) || !level.getBlockState(mid).is(ModBlocks.VELVET_ROPE_SPAN)) continue;
-			List<BlockPos[]> remaining = RopeCollisionHelper.findAllEnclosingPairs(level, mid);
+			RopeCollisionHelper.PairScan scan = RopeCollisionHelper.scanEnclosingPairs(level, mid);
+			if (!scan.complete()) continue; // a post nearby is in a chunk still loading: leave this cell as it is
+			List<BlockPos[]> remaining = scan.pairs();
 			if (remaining.isEmpty()) {
 				level.setBlock(mid, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
 			} else if (remaining.size() == 1) {
