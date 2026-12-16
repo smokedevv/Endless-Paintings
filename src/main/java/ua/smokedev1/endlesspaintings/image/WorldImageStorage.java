@@ -57,6 +57,10 @@ public final class WorldImageStorage {
 	private final Map<String, BanEntry> banned = new ConcurrentHashMap<>();
 	private final Map<String, ImageMeta> index = new ConcurrentHashMap<>();
 	private final AtomicLong totalBytes = new AtomicLong(0L);
+	private final Map<String, Long> uploaderBytes = new ConcurrentHashMap<>();
+	private static final long INDEX_WRITE_INTERVAL_MS = 5_000L;
+	private boolean indexDirty = false;
+	private long lastIndexWriteMs = 0L;
 
 	public WorldImageStorage(Path baseDir) {
 		this.baseDir = baseDir.toAbsolutePath().normalize();
@@ -75,6 +79,7 @@ public final class WorldImageStorage {
 			cleanTmpDir();
 			loadJsonMap(bannedFile, BAN_MAP_TYPE, banned);
 			loadJsonMap(indexFile, INDEX_MAP_TYPE, index);
+			rebuildUploaderUsage();
 			recomputeDiskUsage();
 		} catch (IOException e) {
 			LOGGER.error("Failed to initialize image storage at {}: {}", baseDir, e.getMessage());
@@ -135,20 +140,67 @@ public final class WorldImageStorage {
 	public enum StoreResult {
 		CREATED,
 		ALREADY_EXISTS,
-		QUOTA_EXCEEDED
+		QUOTA_EXCEEDED,
+		PLAYER_QUOTA_EXCEEDED,
+		BANNED;
+
+		public boolean isStored() {
+			return this == CREATED || this == ALREADY_EXISTS;
+		}
+	}
+
+	/** Bytes of stored images per uploader UUID string (drafts are not attributed to a player). */
+	public long getUploaderBytes(UUID uploaderUuid) {
+		if (uploaderUuid == null) return 0L;
+		return uploaderBytes.getOrDefault(uploaderUuid.toString(), 0L);
+	}
+
+	private void rebuildUploaderUsage() {
+		uploaderBytes.clear();
+		for (ImageMeta m : index.values()) {
+			if (m != null && m.uploaderUuid() != null && !m.uploaderUuid().isEmpty()) {
+				uploaderBytes.merge(m.uploaderUuid(), Math.max(0L, m.sizeBytes()), Long::sum);
+			}
+		}
+	}
+
+	/**
+	 * Writes index.json if entries were added since the last write. New images mark the index dirty instead of
+	 * rewriting the whole file each time; the server flushes it periodically and on shutdown.
+	 */
+	public synchronized void flushIndex() {
+		if (indexDirty) {
+			indexDirty = false;
+			saveJsonMap(indexFile, index);
+		}
 	}
 
 	public synchronized boolean storeIfAbsent(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName, long diskQuotaBytes) throws IOException {
-		return storeIfAbsentDetailed(hash, pngBytes, width, height, uploaderUuid, uploaderName, diskQuotaBytes) != StoreResult.QUOTA_EXCEEDED;
+		return storeIfAbsentDetailed(hash, pngBytes, width, height, uploaderUuid, uploaderName, diskQuotaBytes).isStored();
 	}
 
 	public synchronized StoreResult storeIfAbsentDetailed(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName, long diskQuotaBytes) throws IOException {
+		return storeIfAbsentDetailed(hash, pngBytes, width, height, uploaderUuid, uploaderName, diskQuotaBytes, 0L);
+	}
+
+	/**
+	 * @param perPlayerQuotaBytes maximum bytes of images attributed to {@code uploaderUuid}; 0 or less disables the check.
+	 */
+	public synchronized StoreResult storeIfAbsentDetailed(String hash, byte[] pngBytes, int width, int height, UUID uploaderUuid, String uploaderName,
+														  long diskQuotaBytes, long perPlayerQuotaBytes) throws IOException {
 		Path target = resolveImagePath(hash);
+		if (isBanned(hash)) {
+			return StoreResult.BANNED; // Ban tombstones survive deletion, so banned content cannot be re-uploaded
+		}
 		if (Files.exists(target)) {
 			return StoreResult.ALREADY_EXISTS; // Deduplicated
 		}
 		if (totalBytes.get() + pngBytes.length > diskQuotaBytes) {
 			return StoreResult.QUOTA_EXCEEDED; // Disk quota exceeded
+		}
+		if (perPlayerQuotaBytes > 0L && uploaderUuid != null
+				&& getUploaderBytes(uploaderUuid) + pngBytes.length > perPlayerQuotaBytes) {
+			return StoreResult.PLAYER_QUOTA_EXCEEDED;
 		}
 
 		Path tmp = tmpDir.resolve(UUID.randomUUID() + ".tmp");
@@ -175,7 +227,15 @@ public final class WorldImageStorage {
 				uploaderUuid != null ? uploaderUuid.toString() : "",
 				Instant.now().getEpochSecond()
 		));
-		saveJsonMap(indexFile, index);
+		if (uploaderUuid != null) {
+			uploaderBytes.merge(uploaderUuid.toString(), (long) pngBytes.length, Long::sum);
+		}
+		indexDirty = true;
+		long now = System.currentTimeMillis();
+		if (now - lastIndexWriteMs >= INDEX_WRITE_INTERVAL_MS) {
+			lastIndexWriteMs = now;
+			flushIndex();
+		}
 		return StoreResult.CREATED;
 	}
 
@@ -350,7 +410,13 @@ public final class WorldImageStorage {
 		Path p = resolveDraftPath(draftId);
 		if (!Files.isRegularFile(p)) return Optional.empty();
 		try {
-			return Optional.of(Files.readAllBytes(p));
+			byte[] bytes = Files.readAllBytes(p);
+			try {
+				// Mark as in use so age-based pruning keeps drafts that players still open
+				Files.setLastModifiedTime(p, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
+			} catch (IOException ignored) {
+			}
+			return Optional.of(bytes);
 		} catch (IOException e) {
 			LOGGER.warn("Failed to read draft {}: {}", draftId, e.getMessage());
 			return Optional.empty();
@@ -374,21 +440,63 @@ public final class WorldImageStorage {
 	 */
 	public synchronized boolean deleteImage(String hash) {
 		if (!PaintingData.isValidHash(hash)) return false;
-		boolean removedMeta = index.remove(hash) != null;
-		boolean removedBan = banned.remove(hash) != null;
+		// The ban entry is intentionally kept as a tombstone: deleting banned content must not make it uploadable again.
+		ImageMeta meta = index.remove(hash);
 		boolean deletedFile = false;
+		long fileSize = 0L;
 		try {
-			deletedFile = Files.deleteIfExists(resolveImagePath(hash));
+			Path path = resolveImagePath(hash);
+			fileSize = Files.isRegularFile(path) ? Files.size(path) : 0L;
+			deletedFile = Files.deleteIfExists(path);
 		} catch (IOException e) {
 			LOGGER.warn("Failed to delete image {}: {}", hash, e.getMessage());
 		}
-		if (removedMeta) {
-			saveJsonMap(indexFile, index);
+		if (deletedFile && fileSize > 0L) {
+			long size = fileSize;
+			totalBytes.updateAndGet(cur -> Math.max(0L, cur - size));
 		}
-		if (removedBan) {
-			saveJsonMap(bannedFile, banned);
+		if (meta != null) {
+			if (meta.uploaderUuid() != null && !meta.uploaderUuid().isEmpty()) {
+				long size = Math.max(0L, meta.sizeBytes());
+				uploaderBytes.computeIfPresent(meta.uploaderUuid(), (k, v) -> v - size <= 0L ? null : v - size);
+			}
+			indexDirty = true;
+			flushIndex();
 		}
-		recomputeDiskUsage();
-		return removedMeta || removedBan || deletedFile;
+		return meta != null || deletedFile;
+	}
+
+	public record PruneResult(int files, long bytes) {
+	}
+
+	/**
+	 * Deletes draft files not written or read for longer than {@code maxAgeMillis}. Reading a draft refreshes its
+	 * timestamp, so drafts still in use are kept.
+	 */
+	public synchronized PruneResult pruneDrafts(long maxAgeMillis) {
+		if (maxAgeMillis <= 0L || !Files.isDirectory(draftsDir)) return new PruneResult(0, 0L);
+		long cutoff = System.currentTimeMillis() - maxAgeMillis;
+		int files = 0;
+		long bytes = 0L;
+		try (Stream<Path> s = Files.list(draftsDir)) {
+			for (Path p : s.toList()) {
+				if (!p.getFileName().toString().endsWith(".png") || !Files.isRegularFile(p)) continue;
+				try {
+					if (Files.getLastModifiedTime(p).toMillis() >= cutoff) continue;
+					long size = Files.size(p);
+					if (Files.deleteIfExists(p)) {
+						files++;
+						bytes += size;
+					}
+				} catch (IOException e) {
+					LOGGER.warn("Failed to prune draft {}: {}", p.getFileName(), e.getMessage());
+				}
+			}
+		} catch (IOException e) {
+			LOGGER.warn("Could not scan drafts directory {}: {}", draftsDir, e.getMessage());
+		}
+		long removed = bytes;
+		totalBytes.updateAndGet(cur -> Math.max(0L, cur - removed));
+		return new PruneResult(files, bytes);
 	}
 }

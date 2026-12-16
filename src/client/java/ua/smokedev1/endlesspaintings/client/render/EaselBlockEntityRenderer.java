@@ -61,6 +61,10 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		boolean canSeeArt = mc.player != null && be.canViewerSeeArtwork(mc.player.getUUID(), mc.player.hasPermissions(2));
 		var draft = canSeeArt ? EndlessPaintingsClient.getDraftCache().get(be.getBlockPos()) : null;
 
+		if (canSeeArt && needsServerSync(displayed, isPainted, draft, be)) {
+			requestSync(be);
+		}
+
 		Direction facing = state.hasProperty(EaselBlock.FACING) ? state.getValue(EaselBlock.FACING) : Direction.NORTH;
 
 		float maxSpan = 0.50F;
@@ -68,6 +72,11 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		PaintingData data = null;
 		if (isPainted && canSeeArt) {
 			data = displayed.get(ModDataComponents.PAINTING_DATA);
+			if (data != null && !data.hasValidHash()) {
+				// Non-public easel: the shared sync omits the hash; authorized viewers receive it separately
+				String privateHash = EndlessPaintingsClient.getDraftCache().getArtworkHash(be.getBlockPos());
+				data = privateHash != null ? data.withHash(privateHash) : null;
+			}
 			if (data != null) {
 				maxSpan = easelMaxSpanForBlocks(Math.max(data.widthBlocks(), data.heightBlocks()));
 				aspect = (float) Math.max(1, data.widthBlocks()) / (float) Math.max(1, data.heightBlocks());
@@ -208,6 +217,25 @@ public final class EaselBlockEntityRenderer implements BlockEntityRenderer<Easel
 		v(pose, vc, halfW, -halfH, zFront, 0.125F, 1.0F, 1, 0, 0, light);
 		v(pose, vc, halfW, halfH, zFront, 0.125F, 0.0F, 1, 0, 0, light);
 		v(pose, vc, halfW, halfH, zBack, 0.0F, 0.0F, 1, 0, 0, light);
+	}
+
+	/** True when this client is missing data the server sends only on request or on change (e.g. after walking into range). */
+	private static boolean needsServerSync(ItemStack displayed, boolean isPainted, @org.jetbrains.annotations.Nullable Object draft, EaselBlockEntity be) {
+		if (isPainted) {
+			PaintingData pd = displayed.get(ModDataComponents.PAINTING_DATA);
+			return pd != null && !pd.hasValidHash() && EndlessPaintingsClient.getDraftCache().getArtworkHash(be.getBlockPos()) == null;
+		}
+		return displayed.is(ModItems.UNFINISHED_PAINTING) && draft == null;
+	}
+
+	private static void requestSync(EaselBlockEntity be) {
+		var pos = be.getBlockPos();
+		if (EndlessPaintingsClient.getDraftCache().shouldRequest(pos)
+				&& net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(
+				ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload.TYPE)) {
+			net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+					new ua.smokedev1.endlesspaintings.network.payload.RequestEaselSyncPayload(pos.immutable()));
+		}
 	}
 
 	private static float easelMaxSpanForBlocks(int maxBlocks) {

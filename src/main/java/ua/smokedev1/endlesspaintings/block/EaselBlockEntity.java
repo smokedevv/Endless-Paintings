@@ -65,8 +65,11 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	private byte[] draftPngBytes = new byte[0];
 	private @Nullable UUID activeDraftId;
 	private long inputGeneration = 0L;
+	// Paint already paid for the canvas in SLOT_INPUT: credit carried in by the item plus paint spent this session.
+	// Kept across bucket swaps and persisted, so paint is never charged twice; reset only when the input changes.
 	private int sessionSpentPaint = 0;
 	private int initialInputPaintedPixels = 0;
+	private String lastSentArtworkHash = "";
 
 	// Paint fuel synced from the Paint Bucket currently sitting in SLOT_PAINT
 	private final net.minecraft.world.inventory.ContainerData paintData = new net.minecraft.world.inventory.ContainerData() {
@@ -326,7 +329,10 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		ua.smokedev1.endlesspaintings.data.FrameStyle preservedFrame = (prevData != null)
 				? prevData.frameStyle()
 				: ua.smokedev1.endlesspaintings.data.FrameStyle.FRAMELESS;
-		int safePainted = paintedPixels >= 0 ? paintedPixels : PaintingData.UNKNOWN_PAINTED_PIXELS;
+		// On an Unfinished Painting, painted_pixels is the paint credit used when it is put back on an easel.
+		// Drafts are saved without charging paint, so record only pixels that were actually paid for.
+		int paidCredit = base.initialInputPaintedPixels + base.sessionSpentPaint;
+		int safePainted = paintedPixels >= 0 ? Math.min(paintedPixels, paidCredit) : 0;
 		PaintingData wipData = PaintingData.sanitized(
 				"", safeSize.width(), safeSize.height(),
 				ua.smokedev1.endlesspaintings.data.FitMode.CONTAIN,
@@ -391,7 +397,18 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		if (this.level != null && !this.level.isClientSide) {
 			BlockState state = getBlockState();
 			this.level.sendBlockUpdated(this.worldPosition, state, state, Block.UPDATE_CLIENTS);
+			// The shared tag hides the artwork hash, so tell authorized viewers when the shown painting changes.
+			if (!isUpperHalf() && hidesArtworkFromSharedSync() && this.level.getServer() != null
+					&& !getDisplayedArtworkHash().equals(this.lastSentArtworkHash)) {
+				ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastDraftPrivacyAware(this.level.getServer(), this);
+			}
 		}
+	}
+
+	/** Called by ModNetworking after it sent the artwork hash to authorized viewers. */
+	public void markArtworkHashSent(String hash) {
+		EaselBlockEntity base = resolveLower();
+		if (base != null) base.lastSentArtworkHash = hash != null ? hash : "";
 	}
 
 	/**
@@ -402,11 +419,43 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
 		CompoundTag tag = new CompoundTag();
 		if (!isUpperHalf()) {
-			ContainerHelper.saveAllItems(tag, this.items, registries);
+			ContainerHelper.saveAllItems(tag, hidesArtworkFromSharedSync() ? withoutArtworkHashes(this.items) : this.items, registries);
 			writeAccessMetadata(tag);
 			tag.putByte("DraftSize", (byte) this.draftSize.ordinal());
 		}
 		return tag;
+	}
+
+	/**
+	 * The block entity update tag reaches every player tracking the chunk, so on a non-public easel the finished
+	 * painting's image hash is left out of it. Authorized viewers get the hash through EaselDraftSyncPayload.
+	 */
+	private boolean hidesArtworkFromSharedSync() {
+		return this.ownerUuid != null && this.accessMode != EaselAccessMode.PUBLIC;
+	}
+
+	private static NonNullList<ItemStack> withoutArtworkHashes(NonNullList<ItemStack> source) {
+		NonNullList<ItemStack> copy = NonNullList.withSize(source.size(), ItemStack.EMPTY);
+		for (int i = 0; i < source.size(); i++) {
+			ItemStack stack = source.get(i);
+			PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
+			if (data != null && !data.hash().isEmpty()) {
+				ItemStack stripped = stack.copy();
+				stripped.set(ModDataComponents.PAINTING_DATA, data.withHash(""));
+				copy.set(i, stripped);
+			} else {
+				copy.set(i, stack);
+			}
+		}
+		return copy;
+	}
+
+	/** Hash of the finished painting currently shown on the easel, or "" if none. */
+	public String getDisplayedArtworkHash() {
+		ItemStack shown = getDisplayedStack();
+		if (!shown.is(ModItems.CUSTOM_PAINTING)) return "";
+		PaintingData data = shown.get(ModDataComponents.PAINTING_DATA);
+		return data != null && data.hasValidHash() ? data.hash() : "";
 	}
 
 	@Override
@@ -479,8 +528,6 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 				this.inputGeneration++;
 				this.sessionSpentPaint = 0;
 				clearDraftIfInputEmpty();
-			} else if (slot == SLOT_PAINT) {
-				this.sessionSpentPaint = 0;
 			}
 			markDirtyAndSync();
 		}
@@ -496,8 +543,6 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 				this.inputGeneration++;
 				this.sessionSpentPaint = 0;
 				clearDraftIfInputEmpty();
-			} else if (slot == SLOT_PAINT) {
-				this.sessionSpentPaint = 0;
 			}
 			markDirtyAndSync();
 		}
@@ -523,8 +568,6 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			} else {
 				this.initialInputPaintedPixels = 0;
 			}
-		} else if (slot == SLOT_PAINT) {
-			this.sessionSpentPaint = 0;
 		}
 
 		items.set(slot, stack);
@@ -658,6 +701,8 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			if (this.draftPngBytes.length > 0) {
 				tag.putByteArray("DraftPng", this.draftPngBytes);
 			}
+			tag.putInt("SessionSpentPaint", this.sessionSpentPaint);
+			tag.putInt("InitialPaintedCredit", this.initialInputPaintedPixels);
 		}
 	}
 
@@ -670,6 +715,8 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 			readAccessMetadata(tag);
 			this.draftSize = PaintingSize.byIndexSafe(tag.getByte("DraftSize"));
 			this.activeDraftId = tag.hasUUID("DraftId") ? tag.getUUID("DraftId") : null;
+			this.sessionSpentPaint = Math.max(0, Math.min(1_000_000, tag.getInt("SessionSpentPaint")));
+			this.initialInputPaintedPixels = Math.max(0, Math.min(1_000_000, tag.getInt("InitialPaintedCredit")));
 			if (tag.contains("DraftPng", Tag.TAG_BYTE_ARRAY)) {
 				byte[] raw = tag.getByteArray("DraftPng");
 				this.draftPngBytes = raw.length <= SaveEaselDraftPayload.MAX_DRAFT_PNG_BYTES ? raw : new byte[0];

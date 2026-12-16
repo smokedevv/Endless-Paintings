@@ -181,6 +181,11 @@ public record PaintingData(
 				cropU0, cropV0, cropU1, cropV1, FrameStyle.FRAMELESS, createdAtEpochSec, true, pixelWidth, pixelHeight, paintedPixels);
 	}
 
+	public PaintingData withHash(String nextHash) {
+		return new PaintingData(nextHash != null ? nextHash : "", widthBlocks, heightBlocks, fitMode, title, authorUuid, authorName,
+				cropU0, cropV0, cropU1, cropV1, frameStyle, createdAtEpochSec, copy, pixelWidth, pixelHeight, paintedPixels);
+	}
+
 	public PaintingData withFrame(FrameStyle nextFrame) {
 		return new PaintingData(hash, widthBlocks, heightBlocks, fitMode, title, authorUuid, authorName,
 				cropU0, cropV0, cropU1, cropV1, nextFrame != null ? nextFrame : FrameStyle.OAK, createdAtEpochSec, copy, pixelWidth, pixelHeight, paintedPixels);

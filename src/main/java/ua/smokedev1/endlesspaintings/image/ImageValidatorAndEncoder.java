@@ -291,7 +291,22 @@ public final class ImageValidatorAndEncoder {
 	private static byte[] encodePng(BufferedImage img) throws ImageValidationException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream(16_384);
 		try {
-			if (!ImageIO.write(img, "png", baos)) {
+			// Same maximum deflate setting the client uses, so a re-encoded draft is not larger than what was sent
+			java.util.Iterator<javax.imageio.ImageWriter> writers = ImageIO.getImageWritersByFormatName("png");
+			if (writers.hasNext()) {
+				javax.imageio.ImageWriter writer = writers.next();
+				try (javax.imageio.stream.MemoryCacheImageOutputStream out = new javax.imageio.stream.MemoryCacheImageOutputStream(baos)) {
+					writer.setOutput(out);
+					javax.imageio.ImageWriteParam param = writer.getDefaultWriteParam();
+					if (param.canWriteCompressed()) {
+						param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+						param.setCompressionQuality(0.0f);
+					}
+					writer.write(null, new javax.imageio.IIOImage(img, null, null), param);
+				} finally {
+					writer.dispose();
+				}
+			} else if (!ImageIO.write(img, "png", baos)) {
 				throw new ImageValidationException("error.corrupt_image", "PNG writer unavailable");
 			}
 		} catch (IOException e) {

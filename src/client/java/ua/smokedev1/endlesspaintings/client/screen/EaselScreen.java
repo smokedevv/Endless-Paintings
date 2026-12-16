@@ -1161,6 +1161,7 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 				return full;
 			}
 			// Fallback quantization for ultra-noisy 128x128 canvases so it always fits under 28 KiB C2S limit
+			notifyColorsReduced();
 			byte[] q6 = writePng(pixels, canvasW, canvasH, 0xFC);
 			if (q6.length <= SaveEaselDraftPayload.MAX_DRAFT_PNG_BYTES) {
 				return q6;
@@ -1169,6 +1170,19 @@ public final class EaselScreen extends AbstractContainerScreen<EaselMenu> {
 		} catch (Exception e) {
 			EndlessPaintingsMod.LOGGER.error("Failed to encode canvas PNG", e);
 			return null;
+		}
+	}
+
+	private boolean colorsReducedNotified = false;
+
+	/** Tells the painter once per session that the saved image uses fewer colours than the canvas shows. */
+	private void notifyColorsReduced() {
+		if (colorsReducedNotified) return;
+		colorsReducedNotified = true;
+		Minecraft mc = this.minecraft;
+		if (mc != null && mc.player != null) {
+			mc.player.displayClientMessage(Component.translatable("gui.endless_paintings.colors_reduced")
+					.withStyle(net.minecraft.ChatFormatting.GOLD), true);
 		}
 	}
 

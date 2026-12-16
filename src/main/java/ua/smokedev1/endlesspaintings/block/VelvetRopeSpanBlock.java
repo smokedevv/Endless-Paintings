@@ -91,6 +91,24 @@ public final class VelvetRopeSpanBlock extends Block {
 		return RopeCollisionHelper.getSpanShape(level, pos, true, Shapes.empty());
 	}
 
+	// Lighting must never compute the rope shape: light engines (Starlight on C2ME workers) ask for these
+	// off the server thread, and the shape lookup reads neighbouring chunks. A thin rope blocks no light.
+
+	@Override
+	protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
+		return Shapes.empty();
+	}
+
+	@Override
+	protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+		return true;
+	}
+
+	@Override
+	protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
+		return 0;
+	}
+
 	@Override
 	protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
 		return player.getMainHandItem().is(Items.SHEARS) ? 1.0F : 0.0F;
@@ -145,8 +163,8 @@ public final class VelvetRopeSpanBlock extends Block {
 			return InteractionResult.FAIL;
 		}
 		if (!level.isClientSide) {
-			BlockPos[] pair = findEnclosingConnectedPair(level, pos);
-			if (pair == null) {
+			RopeCollisionHelper.PairScan scan = RopeCollisionHelper.scanEnclosingPairs(level, pos);
+			if (scan.isOrphan()) {
 				level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
 			} else {
 				player.displayClientMessage(Component.translatable("message.endless_paintings.rope_shears_only"), true);
@@ -188,7 +206,8 @@ public final class VelvetRopeSpanBlock extends Block {
 	@Override
 	protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock, BlockPos neighborPos, boolean movedByPiston) {
 		super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
-		if (!level.isClientSide && findEnclosingConnectedPair(level, pos) == null) {
+		// Remove only if every chunk in range was read: a post in a chunk that is still loading is not "missing"
+		if (!level.isClientSide && RopeCollisionHelper.scanEnclosingPairs(level, pos).isOrphan()) {
 			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
 		}
 	}
