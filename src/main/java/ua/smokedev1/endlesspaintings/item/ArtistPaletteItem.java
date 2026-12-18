@@ -67,17 +67,44 @@ public final class ArtistPaletteItem extends Item {
 				|| paintingData == null || !paintingData.hasValidHash()) {
 			return false;
 		}
-		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
-		if (storage == null) return false;
-		Optional<byte[]> bytes = storage.readImage(paintingData.hash());
-		if (bytes.isEmpty()) return false;
-		List<Integer> extracted = ImageValidatorAndEncoder.extractPalette(bytes.get(), PaletteData.MAX_COLORS);
-		if (extracted.isEmpty()) return false;
+		List<Integer> extracted = extractPaletteCached(paintingData.hash());
+		if (extracted == null || extracted.isEmpty()) return false;
 		String name = !paintingData.title().isEmpty()
 				? paintingData.title()
 				: (customItemTitle != null && !customItemTitle.isBlank() ? customItemTitle.trim() : "");
 		setData(paletteStack, PaletteData.sanitized(name, extracted));
 		return true;
+	}
+
+	// Images are immutable per hash, so a palette only has to be decoded once. Bounded LRU.
+	private static final java.util.Map<String, List<Integer>> PALETTE_CACHE = java.util.Collections.synchronizedMap(
+			new java.util.LinkedHashMap<>(64, 0.75F, true) {
+				@Override
+				protected boolean removeEldestEntry(java.util.Map.Entry<String, List<Integer>> eldest) {
+					return size() > 128;
+				}
+			});
+	private static final java.util.Map<java.util.UUID, Long> LAST_COPY_MS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Per-player cooldown for copying a palette from a painting (it reads and decodes the image on the server thread). */
+	public static boolean allowCopy(java.util.UUID playerUuid) {
+		long now = System.currentTimeMillis();
+		Long last = LAST_COPY_MS.get(playerUuid);
+		if (last != null && now - last < 500L) return false;
+		LAST_COPY_MS.put(playerUuid, now);
+		return true;
+	}
+
+	private static @org.jetbrains.annotations.Nullable List<Integer> extractPaletteCached(String hash) {
+		List<Integer> cached = PALETTE_CACHE.get(hash);
+		if (cached != null) return cached;
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		if (storage == null) return null;
+		Optional<byte[]> bytes = storage.readImage(hash);
+		if (bytes.isEmpty()) return null;
+		List<Integer> extracted = List.copyOf(ImageValidatorAndEncoder.extractPalette(bytes.get(), PaletteData.MAX_COLORS));
+		PALETTE_CACHE.put(hash, extracted);
+		return extracted;
 	}
 
 	public static Component displayPaletteName(PaletteData data) {

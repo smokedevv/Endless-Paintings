@@ -280,7 +280,7 @@ public final class CustomPaintingEntity extends HangingEntity {
 			if (stack.getCount() != 1) {
 				return InteractionResult.PASS;
 			}
-			if (!this.level().isClientSide) {
+			if (!this.level().isClientSide && ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.allowCopy(player.getUUID())) {
 				PaintingData data = getPaintingData();
 				String customTitle = this.hasCustomName() ? this.getCustomName().getString() : "";
 				if (ua.smokedev1.endlesspaintings.item.ArtistPaletteItem.copyPaletteFromPainting(stack, data, customTitle)) {

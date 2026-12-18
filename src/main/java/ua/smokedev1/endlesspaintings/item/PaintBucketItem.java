@@ -94,8 +94,9 @@ public final class PaintBucketItem extends Item {
 		ItemStack other = slot.getItem();
 		if (other.is(ModItems.EASEL_PAINT)) {
 			PaintBucketData data = getData(bucketStack);
-			if (!data.infinite() && data.amount() < data.maxAmount()) {
-				int unitAmount = EaselPaintItem.getPaintAmount(other);
+			int unitAmount = EaselPaintItem.getPaintAmount(other);
+			// Only take a whole unit when it fits completely, so no paint is thrown away
+			if (!data.infinite() && unitAmount > 0 && data.maxAmount() - data.amount() >= unitAmount) {
 				setData(bucketStack, data.withAdded(unitAmount));
 				other.shrink(1);
 				slot.setChanged();
@@ -113,8 +114,9 @@ public final class PaintBucketItem extends Item {
 		}
 		if (carried.is(ModItems.EASEL_PAINT)) {
 			PaintBucketData data = getData(bucketStack);
-			if (!data.infinite() && data.amount() < data.maxAmount()) {
-				int unitAmount = EaselPaintItem.getPaintAmount(carried);
+			int unitAmount = EaselPaintItem.getPaintAmount(carried);
+			// Only take a whole unit when it fits completely, so no paint is thrown away
+			if (!data.infinite() && unitAmount > 0 && data.maxAmount() - data.amount() >= unitAmount) {
 				setData(bucketStack, data.withAdded(unitAmount));
 				carried.shrink(1);
 				slot.setChanged();

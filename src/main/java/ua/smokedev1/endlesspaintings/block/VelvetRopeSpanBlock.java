@@ -40,7 +40,7 @@ import java.util.List;
  * between two connected Velvet Stanchions. Shapes dynamically hug the exact 3D catenary curve.
  * Ropes can be dyed with any dye and can ONLY be cut/broken with Shears.
  */
-public final class VelvetRopeSpanBlock extends Block {
+public final class VelvetRopeSpanBlock extends Block implements net.minecraft.world.level.block.LiquidBlockContainer {
 	public enum SpanShape implements StringRepresentable {
 		X("x"),
 		Z("z"),
@@ -107,6 +107,20 @@ public final class VelvetRopeSpanBlock extends Block {
 	@Override
 	protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
 		return 0;
+	}
+
+	// Flowing water/lava would otherwise replace the span cell, which onRemove treats as a cut rope
+
+	@Override
+	public boolean canPlaceLiquid(@Nullable Player player, BlockGetter level, BlockPos pos, BlockState state,
+								  net.minecraft.world.level.material.Fluid fluid) {
+		return false;
+	}
+
+	@Override
+	public boolean placeLiquid(net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockState state,
+							   net.minecraft.world.level.material.FluidState fluidState) {
+		return false;
 	}
 
 	@Override

@@ -367,19 +367,23 @@ public final class RopeCollisionHelper {
 			}
 			return forCollision ? cached.collision : cached.outline;
 		}
-		List<BlockPos[]> pairs = findAllEnclosingPairs(level, pos);
-		if (pairs.isEmpty()) return fallback;
-		VoxelShape built = buildRopeShapeInBlock(pos, pairs, forCollision);
-		return built.isEmpty() ? fallback : built;
+		// Not a Level: chunk-render workers (ambient occlusion) or worldgen regions. Don't scan neighbours or read
+		// block entities there: it is uncached, slow and races the main thread's block entity updates.
+		return fallback;
 	}
 
 	/** Builds exact stanchion outline or collision combining the post itself with exact clipped stubs of attached ropes. */
 	public static VoxelShape getStanchionShape(BlockGetter level, BlockPos pos, VoxelShape baseShape, boolean forCollision) {
-		if (!(level.getBlockEntity(pos) instanceof VelvetStanchionBlockEntity be) || be.getOffsets().isEmpty()) {
+		// Only a real Level: render-worker regions share live block entities with the main thread
+		if (!(level instanceof Level) || !(level.getBlockEntity(pos) instanceof VelvetStanchionBlockEntity be)) {
 			return baseShape;
 		}
-		List<BlockPos[]> pairs = new ArrayList<>(be.getOffsets().size());
-		for (BlockPos rel : be.getOffsets()) {
+		List<BlockPos> offsets = List.copyOf(be.getOffsets());
+		if (offsets.isEmpty()) {
+			return baseShape;
+		}
+		List<BlockPos[]> pairs = new ArrayList<>(offsets.size());
+		for (BlockPos rel : offsets) {
 			pairs.add(new BlockPos[]{pos, pos.offset(rel)});
 		}
 		VoxelShape ropePart = buildRopeShapeInBlock(pos, pairs, forCollision);
