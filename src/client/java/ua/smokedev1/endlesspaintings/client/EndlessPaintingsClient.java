@@ -118,6 +118,7 @@ public final class EndlessPaintingsClient implements ClientModInitializer {
 		);
 		ua.smokedev1.endlesspaintings.client.render.RopeCutEffects.register();
 		ua.smokedev1.endlesspaintings.client.render.RopeOutlineRenderer.register();
+		ua.smokedev1.endlesspaintings.client.render.EaselOutlineRenderer.register();
 		TooltipComponentCallback.EVENT.register(data -> {
 			if (data instanceof PaintingTooltipData ptd) return new ClientPaintingTooltip(ptd);
 			if (data instanceof ua.smokedev1.endlesspaintings.item.PaletteTooltipData pal)

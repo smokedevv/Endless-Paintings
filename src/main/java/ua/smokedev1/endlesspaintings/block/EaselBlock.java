@@ -49,73 +49,60 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 
 	private static final Map<Direction, VoxelShape> LOWER_COLLISION = buildRotatedShapes(
 			Shapes.or(
-					// Stepped walnut sled feet + brass shoes
-					Block.box(2.0, 0.0, 2.2, 4.9, 1.1, 8.5),
-					Block.box(2.45, 1.1, 3.8, 4.45, 1.7, 7.0),
-					Block.box(11.1, 0.0, 2.2, 14.0, 1.1, 8.5),
-					Block.box(11.55, 1.1, 3.8, 13.55, 1.7, 7.0),
-					// Twin front oak uprights
-					Block.box(2.7, 1.7, 4.6, 4.25, 16.0, 6.2),
-					Block.box(11.75, 1.7, 4.6, 13.3, 16.0, 6.2),
-					// Lower crossbar + draped linen cloth + center mast & brass ratchet
-					Block.box(4.25, 3.1, 4.85, 11.75, 4.4, 5.95),
-					Block.box(4.6, 1.5, 4.62, 6.5, 4.7, 6.18),
-					Block.box(7.15, 4.4, 4.7, 8.85, 16.0, 6.35),
-					// Under-shelf corbels, supply cabinet & ajar pastel drawer
-					Block.box(2.8, 7.3, 2.55, 13.1, 11.7, 6.1),
-					Block.box(8.35, 8.95, 1.92, 11.45, 11.2, 2.7),
-					Block.box(4.5, 8.95, 0.45, 7.7, 11.2, 2.7),
-					// Molded paint shelf + catch lip + brass end-caps
-					Block.box(0.65, 11.7, 1.35, 15.35, 13.5, 6.8),
-					Block.box(0.65, 13.5, 1.35, 15.35, 14.2, 2.1),
-					// Ceramic brush jar & oil paint tubes on shelf
-					Block.box(12.6, 13.5, 2.0, 14.5, 16.0, 3.5),
-					Block.box(1.5, 13.5, 2.15, 4.9, 14.3, 3.45),
-					// Hanging artist palette on right upright
-					Block.box(13.3, 5.4, 3.9, 14.3, 9.6, 7.6),
-					// Brass folding stay-arm + rear sled foot
-					Block.box(7.1, 3.4, 5.85, 8.9, 4.4, 13.25),
-					Block.box(6.75, 0.0, 12.2, 9.25, 1.85, 15.15),
-					// Precision 5-step diagonal back leg (-22.5 deg around [8, 0.8, 13.8])
-					Block.box(7.25, 1.8, 11.6, 8.75, 4.2, 14.1),
-					Block.box(7.25, 4.2, 10.4, 8.75, 7.0, 13.2),
-					Block.box(7.25, 7.0, 9.2, 8.75, 10.0, 12.0),
-					Block.box(7.25, 10.0, 7.9, 8.75, 13.0, 10.8),
-					Block.box(7.25, 13.0, 6.7, 8.75, 16.0, 9.5)
+					// Stepped sled feet + brass shoes
+					Block.box(2.0, 0.0, 2.0, 5.0, 1.5, 8.5),
+					Block.box(11.0, 0.0, 2.0, 14.0, 1.5, 8.5),
+					// Twin front uprights + lower crossbar + center mast
+					Block.box(2.5, 1.5, 4.5, 4.5, 16.0, 6.5),
+					Block.box(11.5, 1.5, 4.5, 13.5, 16.0, 6.5),
+					Block.box(4.5, 1.5, 4.5, 11.5, 4.5, 6.5),
+					Block.box(7.0, 4.5, 4.5, 9.0, 16.0, 6.5),
+					// Under-shelf cabinet + ajar drawer
+					Block.box(3.0, 7.5, 1.0, 13.0, 11.5, 6.0),
+					// Molded paint shelf + lip + ceramic jar
+					Block.box(0.5, 11.5, 1.5, 15.5, 14.0, 7.0),
+					Block.box(12.5, 14.0, 2.0, 14.5, 16.0, 3.5),
+					// Hanging artist palette
+					Block.box(13.5, 5.5, 4.0, 14.5, 9.5, 7.5),
+					// Rear foot + stay + 3-step diagonal back leg
+					Block.box(7.0, 0.0, 12.0, 9.0, 4.5, 15.0),
+					Block.box(7.0, 4.5, 10.0, 9.0, 8.5, 13.0),
+					Block.box(7.0, 8.5, 8.5, 9.0, 12.5, 11.5),
+					Block.box(7.0, 12.5, 6.5, 9.0, 16.0, 9.5)
 			)
 	);
 	private static final Map<Direction, VoxelShape> UPPER_COLLISION = buildRotatedShapes(
 			Shapes.or(
-					// Upper front uprights + center mast & brass ratchet
-					Block.box(2.7, 0.0, 4.6, 4.25, 10.4, 6.2),
-					Block.box(11.75, 0.0, 4.6, 13.3, 10.4, 6.2),
-					Block.box(7.15, 0.0, 4.7, 8.85, 13.8, 6.35),
-					// Brush tips rising from ceramic jar
-					Block.box(12.5, 0.0, 2.45, 14.6, 1.9, 3.05),
+					// Upper front uprights + center mast + finial
+					Block.box(2.5, 0.0, 4.5, 4.5, 10.5, 6.5),
+					Block.box(11.5, 0.0, 4.5, 13.5, 10.5, 6.5),
+					Block.box(7.0, 0.0, 4.5, 9.0, 16.0, 6.5),
 					// Upper rear leg + brass pivot hinge
-					Block.box(7.25, 0.0, 5.8, 8.75, 2.3, 8.2),
-					Block.box(6.5, 2.3, 6.0, 9.5, 4.2, 7.5),
-					// Carved walnut crown header, cornice & brass end-caps
-					Block.box(2.1, 8.9, 4.48, 13.9, 10.75, 6.55),
-					Block.box(1.4, 10.65, 4.45, 14.6, 11.45, 6.75),
-					// Top canvas clamp & rear brass butterfly wingnut
-					Block.box(6.1, 11.45, 4.5, 9.9, 12.95, 6.75),
-					Block.box(6.8, 11.7, 6.75, 9.2, 12.7, 8.2),
-					// Turned walnut & brass mast finial
-					Block.box(6.75, 13.8, 4.8, 9.25, 14.35, 6.55),
-					Block.box(7.2, 14.35, 5.1, 8.8, 15.75, 6.25)
+					Block.box(7.0, 0.0, 6.0, 9.0, 4.0, 8.5),
+					// Crown header + top clamp + wingnut
+					Block.box(1.5, 9.0, 4.5, 14.5, 11.5, 6.5),
+					Block.box(6.0, 11.5, 4.5, 10.0, 13.0, 8.0)
 			)
 	);
-	// Unified full-easel selection outline (highlights both halves as one piece from either half!)
-	private static final Map<Direction, VoxelShape> LOWER_OUTLINE = buildUnifiedOutline(LOWER_COLLISION, UPPER_COLLISION, true);
-	private static final Map<Direction, VoxelShape> UPPER_OUTLINE = buildUnifiedOutline(LOWER_COLLISION, UPPER_COLLISION, false);
+	// Lightweight 6-box unified silhouette for fast per-frame outline rendering & raycasts (avoids dense Shapes.or grid)
+	private static final Map<Direction, VoxelShape> LOWER_OUTLINE = buildUnifiedOutline();
+	private static final Map<Direction, VoxelShape> UPPER_OUTLINE = buildUnifiedUpperOutline();
 
-	private static Map<Direction, VoxelShape> buildUnifiedOutline(Map<Direction, VoxelShape> lower, Map<Direction, VoxelShape> upper, boolean forLower) {
+	private static Map<Direction, VoxelShape> buildUnifiedOutline() {
+		VoxelShape base = Shapes.or(
+				Block.box(2.0, 0.0, 2.0, 14.0, 11.5, 7.0),
+				Block.box(0.5, 11.5, 1.5, 15.5, 14.5, 7.0),
+				Block.box(7.0, 0.0, 7.0, 9.0, 16.0, 15.0),
+				Block.box(2.5, 14.5, 4.5, 13.5, 27.5, 6.5),
+				Block.box(6.0, 27.5, 4.5, 10.0, 32.0, 7.5)
+		);
+		return buildRotatedShapes(base);
+	}
+
+	private static Map<Direction, VoxelShape> buildUnifiedUpperOutline() {
 		Map<Direction, VoxelShape> map = new EnumMap<>(Direction.class);
-		for (Direction dir : new Direction[]{Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}) {
-			VoxelShape l = lower.get(dir);
-			VoxelShape u = upper.get(dir);
-			map.put(dir, forLower ? Shapes.or(l, u.move(0.0, 1.0, 0.0)) : Shapes.or(l.move(0.0, -1.0, 0.0), u));
+		for (var entry : LOWER_OUTLINE.entrySet()) {
+			map.put(entry.getKey(), entry.getValue().move(0.0, -1.0, 0.0));
 		}
 		return map;
 	}
