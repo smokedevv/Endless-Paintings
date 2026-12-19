@@ -266,6 +266,28 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return;
 		base.sessionSpentPaint = Math.max(0, Math.min(1_000_000, amount));
+		base.clampInputCredit();
+	}
+
+	/**
+	 * Keeps the paint credit stored on the canvas in SLOT_INPUT within the paint actually paid for. An undo refund
+	 * lowers sessionSpentPaint, and without this the item would keep credit for paint that went back to the bucket.
+	 */
+	private void clampInputCredit() {
+		ItemStack input = this.items.get(SLOT_INPUT);
+		if (!input.is(ModItems.UNFINISHED_PAINTING)) return;
+		PaintingData pd = input.get(ModDataComponents.PAINTING_DATA);
+		if (pd == null) return;
+		int paid = this.initialInputPaintedPixels + this.sessionSpentPaint;
+		if (pd.paintedPixels() > paid) {
+			input.set(ModDataComponents.PAINTING_DATA, pd.withPaintedPixels(paid));
+			setChanged();
+		}
+	}
+
+	public @Nullable UUID getActiveDraftId() {
+		EaselBlockEntity base = resolveLower();
+		return base != null ? base.activeDraftId : null;
 	}
 
 	public void resetSessionSpentPaint() {

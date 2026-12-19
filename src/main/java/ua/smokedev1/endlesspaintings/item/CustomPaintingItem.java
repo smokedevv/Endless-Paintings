@@ -33,6 +33,14 @@ public final class CustomPaintingItem extends Item {
 		super(properties);
 	}
 
+	/** Crafting a framed painting (the erase recipe) gives the frame back instead of destroying it. */
+	@Override
+	public ItemStack getRecipeRemainder(ItemStack stack) {
+		PaintingData data = stack.get(ModDataComponents.PAINTING_DATA);
+		Item frame = data != null ? CustomPaintingEntity.frameItemFor(data.frameStyle()) : null;
+		return frame != null ? new ItemStack(frame) : ItemStack.EMPTY;
+	}
+
 	private static Component icon(String glyph) {
 		return Component.literal(glyph).withStyle(
 				net.minecraft.network.chat.Style.EMPTY.withFont(ICON_FONT).withColor(0xFFFFFF));

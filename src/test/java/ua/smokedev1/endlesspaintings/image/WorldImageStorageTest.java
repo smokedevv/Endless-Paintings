@@ -99,4 +99,47 @@ class WorldImageStorageTest {
 		assertTrue(storage.readDraft(freshDraft).isPresent());
 		assertEquals(100, storage.getTotalBytes());
 	}
+
+	@Test
+	void rollbackKeepsImageReusedByAnotherFinish(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		byte[] bytes = new byte[512];
+		UUID a = UUID.randomUUID();
+		UUID b = UUID.randomUUID();
+		assertEquals(WorldImageStorage.StoreResult.CREATED,
+				storage.storeIfAbsentDetailed(HASH_1, bytes, 64, 64, a, "a", 1_000_000));
+		assertEquals(WorldImageStorage.StoreResult.ALREADY_EXISTS,
+				storage.storeIfAbsentDetailed(HASH_1, bytes, 64, 64, b, "b", 1_000_000));
+		storage.rollbackCreated(HASH_1); // A's finish failed after B reused the image
+		assertTrue(storage.exists(HASH_1));
+	}
+
+	@Test
+	void rollbackDeletesUnusedImageButCommitProtectsIt(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		byte[] bytes = new byte[512];
+		UUID a = UUID.randomUUID();
+		storage.storeIfAbsentDetailed(HASH_1, bytes, 64, 64, a, "a", 1_000_000);
+		storage.rollbackCreated(HASH_1);
+		assertFalse(storage.exists(HASH_1));
+		assertEquals(0, storage.getTotalBytes());
+
+		storage.storeIfAbsentDetailed(HASH_2, bytes, 64, 64, a, "a", 1_000_000);
+		storage.commitCreated(HASH_2);
+		// A later finish of the same image that reuses it and then fails must not delete it
+		storage.storeIfAbsentDetailed(HASH_2, bytes, 64, 64, a, "a", 1_000_000);
+		assertTrue(storage.exists(HASH_2));
+	}
+
+	@Test
+	void lateDraftOnlyOverwritesExistingDraft(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		UUID existing = UUID.randomUUID();
+		UUID finished = UUID.randomUUID();
+		assertTrue(storage.storeDraft(existing, new byte[10], 1_000_000));
+		assertTrue(storage.overwriteDraftIfExists(existing, new byte[20], 1_000_000));
+		assertEquals(20, storage.readDraft(existing).orElseThrow().length);
+		assertFalse(storage.overwriteDraftIfExists(finished, new byte[20], 1_000_000));
+		assertTrue(storage.readDraft(finished).isEmpty());
+	}
 }

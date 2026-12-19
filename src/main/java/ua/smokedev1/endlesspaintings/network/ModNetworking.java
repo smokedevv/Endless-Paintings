@@ -61,12 +61,18 @@ public final class ModNetworking {
 	private static final long DRAFT_QUOTA_HEADROOM_BYTES = 16L * 1024L * 1024L;
 	private static int ticksSinceIndexFlush = 0;
 
-	private record PendingPaint(BlockPos easelPos, int delta) {
+	/** A paint delta for one canvas: {@code inputGen} is the easel's input generation when the delta was sent. */
+	private record PendingPaint(BlockPos easelPos, long inputGen, int delta) {
 	}
 
+	/** {@code draftId} is the Unfinished Painting's draft at the time of the save, or null for a blank canvas. */
 	private record DraftJob(UUID playerUuid, net.minecraft.server.level.ServerLevel level, BlockPos easelPos,
-							long expectedGen, PaintingSize size, byte[] rawBytes, String authorName) {
+							long expectedGen, @org.jetbrains.annotations.Nullable UUID draftId, PaintingSize size, byte[] rawBytes, String authorName) {
 	}
+
+	private static final Map<UUID, int[]> CHUNK_ACK_WINDOW = new ConcurrentHashMap<>();
+	private static final Map<UUID, Long> LAST_PROFILE_LOOKUP_MS = new ConcurrentHashMap<>();
+	private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile("^[A-Za-z0-9_]{3,16}$");
 
 	private ModNetworking() {
 	}
@@ -126,6 +132,8 @@ public final class ModNetworking {
 			LAST_PALETTE_MS.remove(pid);
 			LAST_IMAGE_REQ_MS.remove(pid);
 			EASEL_SYNC_REQ_WINDOW.remove(pid);
+			CHUNK_ACK_WINDOW.remove(pid);
+			LAST_PROFILE_LOOKUP_MS.remove(pid);
 			PENDING_PAINT.remove(pid);
 			PENDING_DRAFTS.remove(pid);
 			ImageTransferManager tm = transferManager;
@@ -376,6 +384,14 @@ public final class ModNetworking {
 		}
 	}
 
+	private static void writeLateDraft(UUID draftId, byte[] pngBytes) {
+		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
+		ExecutorService io = diskIoExecutor;
+		if (storage == null || io == null) return;
+		long quota = EndlessPaintingsMod.getServerConfig().diskQuotaBytes() + DRAFT_QUOTA_HEADROOM_BYTES;
+		submitIo(io, () -> storage.overwriteDraftIfExists(draftId, pngBytes, quota));
+	}
+
 	public static void deleteDraftAsync(UUID draftId) {
 		WorldImageStorage storage = EndlessPaintingsMod.getWorldStorage();
 		ExecutorService io = diskIoExecutor;
@@ -402,7 +418,7 @@ public final class ModNetworking {
 		BlockPos pos = base.getBlockPos().immutable();
 		var level = base.getLevel();
 
-		submitIo(io, () -> {
+		Runnable load = () -> {
 			Optional<byte[]> loaded = draftId != null ? storage.readDraft(draftId) : Optional.empty();
 			if (loaded.isEmpty() && !legacyHash.isEmpty()) {
 				loaded = storage.readImage(legacyHash);
@@ -421,7 +437,11 @@ public final class ModNetworking {
 					}
 				}
 			});
-		});
+		};
+		if (!submitIo(io, load)) {
+			// Queue full: read on this thread. Skipping it would leave a blank canvas whose next save overwrites the draft.
+			load.run();
+		}
 	}
 
 	private static void handleSaveDraft(SaveEaselDraftPayload payload, ServerPlayNetworking.Context context) {
@@ -448,7 +468,9 @@ public final class ModNetworking {
 		}
 		// Everything the apply step needs is captured now, while the menu is open, so a save sent just before
 		// the screen closes is still applied (the canvas is identified by its input generation).
-		DraftJob job = new DraftJob(player.getUUID(), easelLevel, easelPos, initialEasel.getInputGeneration(),
+		UUID draftIdNow = initialEasel.getItem(EaselBlockEntity.SLOT_INPUT)
+				.get(ua.smokedev1.endlesspaintings.registry.ModDataComponents.DRAFT_ID);
+		DraftJob job = new DraftJob(player.getUUID(), easelLevel, easelPos, initialEasel.getInputGeneration(), draftIdNow,
 				PaintingSize.values()[sizeIdx], payload.pngBytes(), player.getGameProfile().getName());
 		if (!allowRateLimited(LAST_DRAFT_MS, player.getUUID(), DRAFT_MIN_INTERVAL_MS)) {
 			// Keep only the newest save; the tick handler sends it once the window has passed
@@ -497,6 +519,12 @@ public final class ModNetworking {
 					easel.setDraft(job.size(), clean.pngBytes());
 					easel.ensureUnfinishedInputItem(job.size(), job.playerUuid(), job.authorName(), clean.width(), clean.height(), draftPainted);
 					broadcastDraftPrivacyAware(server, easel);
+				} else if (job.draftId() != null
+						&& !(be instanceof EaselBlockEntity e && job.draftId().equals(e.getActiveDraftId()))) {
+					// The canvas was taken out before this save arrived (the client saves right before the click).
+					// Its draft file was just written from the older in-memory copy: update it with these strokes.
+					// The item's paint credit is not raised, so unpaid strokes are charged when it is finished.
+					writeLateDraft(job.draftId(), clean.pngBytes());
 				}
 			});
 		};
@@ -583,7 +611,10 @@ public final class ModNetworking {
 
 			Runnable rollbackCreated = () -> {
 				if (storeResult == WorldImageStorage.StoreResult.CREATED) {
-					submitIo(io, () -> storage.deleteImage(encoded.sha256()));
+					String sha = encoded.sha256();
+					if (!submitIo(io, () -> storage.rollbackCreated(sha))) {
+						storage.rollbackCreated(sha);
+					}
 				}
 			};
 
@@ -621,7 +652,7 @@ public final class ModNetworking {
 				// Apply paint the client already spent but that is still waiting for the tick, so it is not charged twice
 				PendingPaint pendingPaint = PENDING_PAINT.remove(current.getUUID());
 				if (pendingPaint != null) {
-					applyPaintDelta(current, pendingPaint.easelPos(), pendingPaint.delta());
+					applyPaintDelta(current, pendingPaint);
 				}
 				// Server-authoritative paint enforcement for Survival players without an infinite bucket
 				if (!current.hasInfiniteMaterials() && !easel.isInfiniteBucket()) {
@@ -654,6 +685,12 @@ public final class ModNetworking {
 						paintedPixels
 				);
 				if (easel.applyPaintingResult(data)) {
+					if (storeResult == WorldImageStorage.StoreResult.CREATED) {
+						String sha = encoded.sha256();
+						if (!submitIo(io, () -> storage.commitCreated(sha))) {
+							storage.commitCreated(sha);
+						}
+					}
 					currentMenu.broadcastChanges();
 					broadcastDraftPrivacyAware(server, easel);
 					ua.smokedev1.endlesspaintings.registry.ModAdvancements.grant(current, "first_masterpiece");
@@ -698,13 +735,22 @@ public final class ModNetworking {
 			}
 		} else if (payload.action() == UpdateEaselAccessPayload.ACTION_ADD_TRUSTED) {
 			String name = payload.targetName().trim();
-			if (name.isEmpty()) return;
+			if (!PLAYER_NAME.matcher(name).matches()) {
+				player.displayClientMessage(Component.translatable("message.endless_paintings.player_not_found", name).withStyle(ChatFormatting.RED), true);
+				return;
+			}
+			if (easel.getTrustedPlayers().size() >= EaselBlockEntity.MAX_TRUSTED_PLAYERS) return;
 			ServerPlayer online = server.getPlayerList().getPlayerByName(name);
 			if (online != null) {
 				if (easel.addTrustedPlayer(online.getUUID(), online.getGameProfile().getName())) {
 					broadcastDraftPrivacyAware(server, easel);
 				}
 			} else if (server.getProfileCache() != null) {
+				// Offline names go to Mojang's API: at most one lookup per player every 5 s
+				long now = System.currentTimeMillis();
+				Long lastLookup = LAST_PROFILE_LOOKUP_MS.get(player.getUUID());
+				if (lastLookup != null && now - lastLookup < 5000L) return;
+				LAST_PROFILE_LOOKUP_MS.put(player.getUUID(), now);
 				// Non-blocking profile lookup to prevent main-thread watchdog freeze on Mojang API calls
 				UUID requesterUuid = player.getUUID();
 				server.getProfileCache().getAsync(name).thenAccept(optProfile -> server.execute(() -> {
@@ -855,16 +901,20 @@ public final class ModNetworking {
 		}
 		int clamped = net.minecraft.util.Mth.clamp(rawDelta, -1_000_000, 1_000_000);
 		BlockPos pos = payload.easelPos().immutable();
+		if (!player.level().isLoaded(pos) || !(player.level().getBlockEntity(pos) instanceof EaselBlockEntity easelNow)) {
+			return;
+		}
+		long gen = easelNow.getInputGeneration();
 		// Sum deltas and apply them once per tick: fast strokes and undo refunds are never dropped
 		PENDING_PAINT.compute(player.getUUID(), (k, prev) -> {
-			if (prev != null && prev.easelPos().equals(pos)) {
+			if (prev != null && prev.easelPos().equals(pos) && prev.inputGen() == gen) {
 				long sum = (long) prev.delta() + clamped;
-				return new PendingPaint(pos, (int) Math.max(-1_000_000L, Math.min(1_000_000L, sum)));
+				return new PendingPaint(pos, gen, (int) Math.max(-1_000_000L, Math.min(1_000_000L, sum)));
 			}
 			if (prev != null) {
-				context.server().execute(() -> applyPaintDelta(player, prev.easelPos(), prev.delta()));
+				context.server().execute(() -> applyPaintDelta(player, prev));
 			}
-			return new PendingPaint(pos, clamped);
+			return new PendingPaint(pos, gen, clamped);
 		});
 	}
 
@@ -874,12 +924,14 @@ public final class ModNetworking {
 			PendingPaint pending = PENDING_PAINT.remove(pid);
 			ServerPlayer player = server.getPlayerList().getPlayer(pid);
 			if (pending != null && player != null && pending.delta() != 0) {
-				applyPaintDelta(player, pending.easelPos(), pending.delta());
+				applyPaintDelta(player, pending);
 			}
 		}
 	}
 
-	private static void applyPaintDelta(ServerPlayer player, BlockPos easelPos, int delta) {
+	private static void applyPaintDelta(ServerPlayer player, PendingPaint pending) {
+		BlockPos easelPos = pending.easelPos();
+		int delta = pending.delta();
 		if (player.hasInfiniteMaterials() || player.isSpectator()) return;
 		// The menu may already be closed (the client flushes its last delta on close), so check the easel itself:
 		// access and reach, as for opening it.
@@ -890,6 +942,11 @@ public final class ModNetworking {
 		}
 		EaselBlockEntity base = easel.resolveLower();
 		if (base == null || !base.canAccess(player) || base.isInfiniteBucket()) {
+			return;
+		}
+		// Paint belongs to the canvas it was drawn on: once that canvas left the easel (or was finished),
+		// don't take paint for it or credit it to the next canvas
+		if (base.getInputGeneration() != pending.inputGen() || base.getItem(EaselBlockEntity.SLOT_INPUT).isEmpty()) {
 			return;
 		}
 		if (delta < 0) {
@@ -940,6 +997,14 @@ public final class ModNetworking {
 		ExecutorService io = diskIoExecutor;
 		if (tm == null || io == null || !PaintingData.isValidHash(payload.hash())) return;
 		UUID pid = context.player().getUUID();
+		// A client acks about once per tick; cap at 80 per second so a flood can't fill the shared disk queue
+		long nowWindow = System.currentTimeMillis() / 1000L;
+		int[] window = CHUNK_ACK_WINDOW.computeIfAbsent(pid, k -> new int[]{0, 0});
+		if (window[0] != (int) nowWindow) {
+			window[0] = (int) nowWindow;
+			window[1] = 0;
+		}
+		if (++window[1] > 80) return;
 		String hash = payload.hash();
 		int ackIdx = payload.ackedChunkIndex();
 		submitIo(io, () -> tm.onChunkAck(pid, hash, ackIdx));

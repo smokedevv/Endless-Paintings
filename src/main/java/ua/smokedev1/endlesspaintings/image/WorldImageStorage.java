@@ -60,6 +60,9 @@ public final class WorldImageStorage {
 	private final Map<String, Long> uploaderBytes = new ConcurrentHashMap<>();
 	private static final long INDEX_WRITE_INTERVAL_MS = 5_000L;
 	private boolean indexDirty = false;
+	/** Images created by a finish that has not been applied yet, and those of them another finish reused meanwhile. */
+	private final java.util.Set<String> pendingCreated = new java.util.HashSet<>();
+	private final java.util.Set<String> reusedWhilePending = new java.util.HashSet<>();
 	private long lastIndexWriteMs = 0L;
 
 	public WorldImageStorage(Path baseDir) {
@@ -170,8 +173,8 @@ public final class WorldImageStorage {
 	 */
 	public synchronized void flushIndex() {
 		if (indexDirty) {
-			indexDirty = false;
-			saveJsonMap(indexFile, index);
+			// Stay dirty if the write fails (disk full), so a later flush retries
+			indexDirty = !saveJsonMap(indexFile, index);
 		}
 	}
 
@@ -193,6 +196,9 @@ public final class WorldImageStorage {
 			return StoreResult.BANNED; // Ban tombstones survive deletion, so banned content cannot be re-uploaded
 		}
 		if (Files.exists(target)) {
+			if (pendingCreated.contains(hash)) {
+				reusedWhilePending.add(hash); // a rollback of the creating finish must not delete it now
+			}
 			return StoreResult.ALREADY_EXISTS; // Deduplicated
 		}
 		if (totalBytes.get() + pngBytes.length > diskQuotaBytes) {
@@ -231,6 +237,8 @@ public final class WorldImageStorage {
 			uploaderBytes.merge(uploaderUuid.toString(), (long) pngBytes.length, Long::sum);
 		}
 		indexDirty = true;
+		pendingCreated.add(hash);
+		reusedWhilePending.remove(hash);
 		long now = System.currentTimeMillis();
 		if (now - lastIndexWriteMs >= INDEX_WRITE_INTERVAL_MS) {
 			lastIndexWriteMs = now;
@@ -335,13 +343,13 @@ public final class WorldImageStorage {
 		}
 	}
 
-	private void saveJsonMap(Path file, Map<String, ?> map) {
+	private boolean saveJsonMap(Path file, Map<String, ?> map) {
 		Path tmp = tmpDir.resolve(file.getFileName() + "." + UUID.randomUUID() + ".tmp");
 		try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
 			GSON.toJson(map, writer);
 		} catch (IOException e) {
 			LOGGER.error("Failed to write temp {}: {}", file.getFileName(), e.getMessage());
-			return;
+			return false;
 		}
 		try {
 			try {
@@ -355,7 +363,9 @@ public final class WorldImageStorage {
 				Files.deleteIfExists(tmp);
 			} catch (IOException ignored) {
 			}
+			return false;
 		}
+		return true;
 	}
 
 	// --- Single-file-per-canvas WIP draft storage (overwritten in place, deleted on finish, never clutters gallery) ---
@@ -464,6 +474,29 @@ public final class WorldImageStorage {
 			flushIndex();
 		}
 		return meta != null || deletedFile;
+	}
+
+	/** The finish that created {@code hash} was applied: the image is in use. */
+	public synchronized void commitCreated(String hash) {
+		pendingCreated.remove(hash);
+		reusedWhilePending.remove(hash);
+	}
+
+	/**
+	 * The finish that created {@code hash} failed. Deletes the image unless another finish reused it in the meantime.
+	 */
+	public synchronized void rollbackCreated(String hash) {
+		pendingCreated.remove(hash);
+		if (reusedWhilePending.remove(hash)) {
+			return;
+		}
+		deleteImage(hash);
+	}
+
+	/** Overwrites an existing draft file; does nothing if the draft was deleted (finished) or never written. */
+	public synchronized boolean overwriteDraftIfExists(UUID draftId, byte[] pngBytes, long diskQuotaBytes) {
+		if (draftId == null || !Files.isRegularFile(draftsDir.resolve(draftId + ".png"))) return false;
+		return storeDraft(draftId, pngBytes, diskQuotaBytes);
 	}
 
 	public record PruneResult(int files, long bytes) {
