@@ -114,6 +114,10 @@ public final class VelvetStanchionBlock extends Block implements EntityBlock, Si
 				return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 			}
 			if (!level.isClientSide) {
+				if (!ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditAllRopes(player, level, pos, be)) {
+					ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
+					return ItemInteractionResult.FAIL;
+				}
 				be.dyeAll(color);
 				level.playSound(null, pos, SoundEvents.DYE_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
 				stack.consume(1, player);
@@ -127,6 +131,10 @@ public final class VelvetStanchionBlock extends Block implements EntityBlock, Si
 		}
 		if (!level.isClientSide) {
 			if (player.isShiftKeyDown()) {
+				if (!ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditAllRopes(player, level, pos, be)) {
+					ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
+					return ItemInteractionResult.FAIL;
+				}
 				java.util.List<BlockPos> targets = new java.util.ArrayList<>(be.getOffsets());
 				for (BlockPos rel : targets) {
 					BlockPos other = pos.offset(rel);
@@ -141,6 +149,10 @@ public final class VelvetStanchionBlock extends Block implements EntityBlock, Si
 				}
 			} else {
 				BlockPos target = pickNearestRope(pos, be, hit.getLocation(), player);
+				if (target != null && !ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditRope(player, level, pos, target)) {
+					ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
+					return ItemInteractionResult.FAIL;
+				}
 				if (target != null) {
 					int rgb = VelvetStanchionBlockEntity.getPairRgb(level, pos, target);
 					ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastRopeCut(level, pos, target, hit.getLocation(), rgb);
@@ -253,6 +265,13 @@ public final class VelvetStanchionBlock extends Block implements EntityBlock, Si
 		if (!VelvetStanchionBlockEntity.canConnectDistance(startPos, pos)) {
 			serverLevel.playSound(null, pos, SoundEvents.LEASH_KNOT_BREAK, SoundSource.BLOCKS, 0.7F, 0.75F);
 			player.displayClientMessage(Component.translatable("message.endless_paintings.rope_too_far"), true);
+			return InteractionResult.CONSUME;
+		}
+
+		// Both posts and every cell the rope passes through must be in chunks the player may build in
+		if (!ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditRope(player, serverLevel, startPos, pos)) {
+			serverLevel.playSound(null, pos, SoundEvents.LEASH_KNOT_BREAK, SoundSource.BLOCKS, 0.7F, 0.75F);
+			ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
 			return InteractionResult.CONSUME;
 		}
 

@@ -31,6 +31,10 @@ public final class ModAdvancements {
 		}
 	}
 
+	public static void clearSessionState() {
+		HUNG_HASHES_BY_PLAYER.clear();
+	}
+
 	public static void recordHungPainting(ServerPlayer player, String hash) {
 		if (player == null || hash == null || hash.isEmpty()) return;
 		Set<String> set = HUNG_HASHES_BY_PLAYER.computeIfAbsent(player.getUUID(), k -> ConcurrentHashMap.newKeySet());

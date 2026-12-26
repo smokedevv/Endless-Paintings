@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +56,10 @@ public final class WorldImageStorage {
 	private final Path bannedFile;
 	private final Path indexFile;
 	private final Map<String, BanEntry> banned = new ConcurrentHashMap<>();
+	/** Counts ban list changes (guarded by this); banWrittenVersion is the last one saved (guarded by banWriteLock). */
+	private long banVersion;
+	private long banWrittenVersion;
+	private final Object banWriteLock = new Object();
 	private final Map<String, ImageMeta> index = new ConcurrentHashMap<>();
 	private final AtomicLong totalBytes = new AtomicLong(0L);
 	private final Map<String, Long> uploaderBytes = new ConcurrentHashMap<>();
@@ -280,20 +285,56 @@ public final class WorldImageStorage {
 		return Optional.ofNullable(index.get(hash));
 	}
 
-	public synchronized boolean ban(String hash, String reason, String bannedBy) {
-		if (!PaintingData.isValidHash(hash)) return false;
-		banned.put(hash, new BanEntry(reason == null ? "" : reason, bannedBy == null ? "server" : bannedBy, Instant.now().getEpochSecond()));
-		saveJsonMap(bannedFile, banned);
+	/** Bans in memory and saves the ban list right away. Use {@link #applyBan} + {@link #flushBans} to save later. */
+	public boolean ban(String hash, String reason, String bannedBy) {
+		if (!applyBan(hash, reason, bannedBy)) return false;
+		flushBans();
 		return true;
 	}
 
-	public synchronized boolean unban(String hash) {
+	/** Unbans in memory and saves the ban list right away. Use {@link #applyUnban} + {@link #flushBans} to save later. */
+	public boolean unban(String hash) {
+		if (!applyUnban(hash)) return false;
+		flushBans();
+		return true;
+	}
+
+	/**
+	 * Changes the ban list in memory only, so callers on the server thread see bans and unbans in the order they
+	 * were made. Call {@link #flushBans()} afterwards (it may run on another thread) to save the change.
+	 */
+	public synchronized boolean applyBan(String hash, String reason, String bannedBy) {
+		if (!PaintingData.isValidHash(hash)) return false;
+		banned.put(hash, new BanEntry(reason == null ? "" : reason, bannedBy == null ? "server" : bannedBy, Instant.now().getEpochSecond()));
+		banVersion++;
+		return true;
+	}
+
+	/** In-memory counterpart of {@link #unban}; see {@link #applyBan}. Returns false if the hash was not banned. */
+	public synchronized boolean applyUnban(String hash) {
 		if (!PaintingData.isValidHash(hash)) return false;
 		boolean removed = banned.remove(hash) != null;
-		if (removed) {
-			saveJsonMap(bannedFile, banned);
-		}
+		if (removed) banVersion++;
 		return removed;
+	}
+
+	/**
+	 * Saves the current ban list. Saves run one at a time and each writes the newest state, so a save that
+	 * started late never replaces the file with an older list. Returns false if the write failed.
+	 */
+	public boolean flushBans() {
+		synchronized (banWriteLock) {
+			Map<String, BanEntry> snapshot;
+			long version;
+			synchronized (this) {
+				snapshot = new LinkedHashMap<>(banned);
+				version = banVersion;
+			}
+			if (version <= banWrittenVersion) return true;
+			boolean ok = saveJsonMap(bannedFile, snapshot);
+			if (ok) banWrittenVersion = version;
+			return ok;
+		}
 	}
 
 	public Optional<String> resolvePrefix(String prefix) {

@@ -70,6 +70,9 @@ public final class ClientEaselDraftCache {
 			return;
 		}
 		try {
+			if (!PngHeader.fitsWithin(bytes, 128)) { // drafts are at most 128x128
+				throw new java.io.IOException("not a PNG or larger than 128x128");
+			}
 			NativeImage img = NativeImage.read(new ByteArrayInputStream(bytes));
 			DynamicTexture dyn = new DynamicTexture(img);
 			BlockPos pos = key.pos();

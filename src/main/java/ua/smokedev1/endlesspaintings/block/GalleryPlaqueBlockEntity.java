@@ -55,7 +55,8 @@ public final class GalleryPlaqueBlockEntity extends BlockEntity {
 
 	public boolean canEdit(Player player) {
 		if (player == null || player.isSpectator()) return false;
-		if (ownerUuid == null || ownerUuid.equals(player.getUUID())) return true;
+		// A plaque with no owner (placed by a command or a structure) is edited by admins only, like an easel
+		if (ownerUuid != null && ownerUuid.equals(player.getUUID())) return true;
 		return player.hasPermissions(EndlessPaintingsMod.getServerConfig().adminPermissionLevel());
 	}
 

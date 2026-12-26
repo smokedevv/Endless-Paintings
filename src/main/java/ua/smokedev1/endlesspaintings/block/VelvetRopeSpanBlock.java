@@ -63,8 +63,15 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 	public static final EnumProperty<SpanShape> SHAPE = EnumProperty.create("shape", SpanShape.class);
 
 	private static final VoxelShape FALLBACK_OUTLINE = Block.box(6.5, 7.0, 6.5, 9.5, 12.5, 9.5);
-	private static final ThreadLocal<BlockPos> ALREADY_CUT_POS = new ThreadLocal<>();
-	private static final ThreadLocal<BlockPos> PRESERVE_ON_REMOVE_POS = new ThreadLocal<>();
+	/** A position flagged by playerWillDestroy for the onRemove that follows in the same game tick. */
+	private record TickFlag(BlockPos pos, long gameTime) {
+		boolean matches(Level level, BlockPos other) {
+			return pos.equals(other) && gameTime == level.getGameTime();
+		}
+	}
+
+	private static final ThreadLocal<TickFlag> ALREADY_CUT_POS = new ThreadLocal<>();
+	private static final ThreadLocal<TickFlag> PRESERVE_ON_REMOVE_POS = new ThreadLocal<>();
 
 	public VelvetRopeSpanBlock(Properties properties) {
 		super(properties);
@@ -151,6 +158,10 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
 		}
 		if (!level.isClientSide) {
+			if (!ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditRope(player, level, pair[0], pair[1])) {
+				ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
+				return ItemInteractionResult.FAIL;
+			}
 			if (dye) {
 				int color = ((DyeItem) stack.getItem()).getDyeColor().getId();
 				if (VelvetStanchionBlockEntity.dyePair(level, pair[0], pair[1], color)) {
@@ -194,11 +205,15 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 			if (held.is(Items.SHEARS)) {
 				Vec3 aimPoint = estimateLookPointInCell(player, pos);
 				BlockPos[] pair = findNearestConnectedPair(level, pos, aimPoint);
-				if (pair != null) {
+				if (pair != null && !ua.smokedev1.endlesspaintings.compat.ClaimProtection.mayEditRope(player, level, pair[0], pair[1])) {
+					// Keep the rope: the cell is put back after the break, like a bare-hand punch
+					PRESERVE_ON_REMOVE_POS.set(new TickFlag(pos.immutable(), level.getGameTime()));
+					ua.smokedev1.endlesspaintings.compat.ClaimProtection.notifyDenied(player);
+				} else if (pair != null) {
 					int rgb = VelvetStanchionBlockEntity.getPairRgb(level, pair[0], pair[1]);
 					RopeCollisionHelper.RopeProjection proj = RopeCollisionHelper.projectPointOntoRope(pair[0], pair[1], aimPoint);
 					ModNetworking.broadcastRopeCut(level, pair[0], pair[1], proj.point(), rgb);
-					ALREADY_CUT_POS.set(pos.immutable());
+					ALREADY_CUT_POS.set(new TickFlag(pos.immutable(), level.getGameTime()));
 					VelvetStanchionBlockEntity.disconnectPair(level, pair[0], pair[1]);
 					VelvetStanchionBlock.playSnip(level, BlockPos.containing(proj.point()));
 					if (!player.isCreative()) {
@@ -210,7 +225,7 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 				}
 			} else {
 				// Prevent Creative-mode bare-hand punch from removing velvet ropes
-				PRESERVE_ON_REMOVE_POS.set(pos.immutable());
+				PRESERVE_ON_REMOVE_POS.set(new TickFlag(pos.immutable(), level.getGameTime()));
 				player.displayClientMessage(Component.translatable("message.endless_paintings.rope_shears_only"), true);
 			}
 		}
@@ -221,7 +236,9 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 	protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock, BlockPos neighborPos, boolean movedByPiston) {
 		super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
 		// Remove only if every chunk in range was read: a post in a chunk that is still loading is not "missing"
-		if (!level.isClientSide && RopeCollisionHelper.scanEnclosingPairs(level, pos).isOrphan()) {
+		// A cached shape means a complete scan found a rope here since the last connection change: skip the scan
+		if (!level.isClientSide && !RopeCollisionHelper.hasCachedRope(level, pos)
+				&& RopeCollisionHelper.scanEnclosingPairs(level, pos).isOrphan()) {
 			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
 		}
 	}
@@ -229,12 +246,15 @@ public final class VelvetRopeSpanBlock extends Block implements net.minecraft.wo
 	@Override
 	protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
 		if (!state.is(newState.getBlock()) && !level.isClientSide) {
-			BlockPos already = ALREADY_CUT_POS.get();
-			if (pos.equals(already)) {
+			// A flag left over from a removal that never happened (e.g. cancelled by another mod) expires with its tick
+			TickFlag already = ALREADY_CUT_POS.get();
+			TickFlag preserve = PRESERVE_ON_REMOVE_POS.get();
+			if (already != null && !already.matches(level, pos) && already.gameTime() != level.getGameTime()) ALREADY_CUT_POS.remove();
+			if (preserve != null && !preserve.matches(level, pos) && preserve.gameTime() != level.getGameTime()) PRESERVE_ON_REMOVE_POS.remove();
+			if (already != null && already.matches(level, pos)) {
 				ALREADY_CUT_POS.remove();
 			} else {
-				BlockPos preserve = PRESERVE_ON_REMOVE_POS.get();
-				if (pos.equals(preserve)) {
+				if (preserve != null && preserve.matches(level, pos)) {
 					PRESERVE_ON_REMOVE_POS.remove();
 					var server = level.getServer();
 					if (server != null) {

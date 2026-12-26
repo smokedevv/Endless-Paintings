@@ -90,8 +90,8 @@ public record ServerConfig(
 	}
 
 	/**
-	 * Validates a client-requested frameStyle ID against both the registry and this server's allowedFrameStyles.
-	 * Returns empty if the ID does not exist or is forbidden by server config.
+	 * Validates a frameStyle ID against both the registry and this server's allowedFrameStyles.
+	 * Returns empty if the ID does not exist or is forbidden by server config. (Not used by Finish: see FinishPaintingPayload.)
 	 */
 	public Optional<FrameStyle> validateRequestedFrameStyle(String rawId) {
 		Optional<FrameStyle> parsed = FrameStyle.tryByName(rawId);

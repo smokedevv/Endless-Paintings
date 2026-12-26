@@ -395,6 +395,15 @@ public final class RopeCollisionHelper {
 		return getStanchionShape(level, pos, postCollision, true);
 	}
 
+	/**
+	 * True if this cell has a cached shape: shapes are cached only from a complete scan that found a rope, and the
+	 * cache is cleared whenever a connection changes.
+	 */
+	public static boolean hasCachedRope(Level level, BlockPos pos) {
+		ConcurrentHashMap<Long, CachedShapes> map = SPAN_CACHE.get(level);
+		return map != null && map.containsKey(pos.asLong());
+	}
+
 	/** Clears cached rope shapes for {@code level} whenever stanchion connections change. */
 	public static void invalidateLevel(Level level) {
 		if (level == null) return;

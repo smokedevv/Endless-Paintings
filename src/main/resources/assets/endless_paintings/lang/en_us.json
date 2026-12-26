@@ -81,6 +81,8 @@
   "error.endless_paintings.save_failed": "Your painting could not be saved. Try again",
   "gui.endless_paintings.colors_reduced": "Very detailed canvas: colours were slightly reduced to fit the size limit",
   "message.endless_paintings.easel_private": "This easel is private",
+  "message.endless_paintings.easel_unowned": "This easel has no owner. An admin has to set it up",
+  "message.endless_paintings.claim_denied": "You can't change ropes, lamps or plaques in someone else's claim",
   "message.endless_paintings.player_not_found": "Player not found: %s",
   "gui.endless_paintings.admin.title": "Painting Gallery (Admin)",
   "gui.endless_paintings.admin.search": "Search author or hash...",
@@ -335,5 +337,8 @@
   "gui.endless_paintings.tracing_table.err_too_big": "File exceeds %s MB limit!",
   "gui.endless_paintings.tracing_table.err_format": "Unsupported image (use PNG/JPG)",
   "gui.endless_paintings.fit_cover": "Fit: Cover",
-  "gui.endless_paintings.fit_contain": "Fit: Full"
+  "gui.endless_paintings.fit_contain": "Fit: Full",
+  "error.endless_paintings.image_missing": "That image no longer exists on the server",
+  "gui.endless_paintings.admin.confirm_ban": "Ban this painting? Everyone will see it as removed.",
+  "gui.endless_paintings.admin.confirm_delete": "Delete this image from the server for good? Paintings using it will show as missing."
 }

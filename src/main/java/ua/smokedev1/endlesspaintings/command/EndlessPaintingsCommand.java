@@ -141,14 +141,14 @@ public final class EndlessPaintingsCommand {
 				line.append(Component.literal("[Unban]")
 						.withStyle(Style.EMPTY
 								.withColor(ChatFormatting.GREEN)
-								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/endlesspaintings unban " + shortHash))
-								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Unban this painting")))));
+								.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/endlesspaintings unban " + shortHash))
+								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Unban this painting (puts the command in chat; press Enter to confirm)")))));
 			} else {
 				line.append(Component.literal("[Ban]")
 						.withStyle(Style.EMPTY
 								.withColor(ChatFormatting.RED)
-								.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/endlesspaintings ban " + shortHash))
-								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Ban this painting")))));
+								.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/endlesspaintings ban " + shortHash))
+								.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Ban this painting (puts the command in chat; press Enter to confirm)")))));
 			}
 
 			source.sendSuccess(() -> line, false);
@@ -218,24 +218,15 @@ public final class EndlessPaintingsCommand {
 			source.sendFailure(Component.literal("Invalid SHA-256 hash: " + hashInput));
 			return 0;
 		}
-		var server = source.getServer();
-		String actor = source.getTextName();
-		boolean queued = ua.smokedev1.endlesspaintings.network.ModNetworking.submitDiskTask(() -> {
-			boolean ok = storage.ban(hash, reason, actor);
-			server.execute(() -> {
-				if (!ok) {
-					source.sendFailure(Component.literal("Invalid SHA-256 hash: " + hashInput));
-					return;
-				}
-				ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
-						server, hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_BANNED);
-				source.sendSuccess(() -> Component.literal("Banned painting hash " + hash.substring(0, 12) + "..."), true);
-			});
-		});
-		if (!queued) {
-			source.sendFailure(Component.literal("Disk thread is busy; try again in a moment."));
+		// The ban takes effect now, on the server thread, so ban/unban keep their order; only the save runs on the disk thread
+		if (!storage.applyBan(hash, reason, source.getTextName())) {
+			source.sendFailure(Component.literal("Invalid SHA-256 hash: " + hashInput));
 			return 0;
 		}
+		ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
+				source.getServer(), hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_BANNED);
+		ua.smokedev1.endlesspaintings.network.ModNetworking.saveBansLater(storage);
+		source.sendSuccess(() -> Component.literal("Banned painting hash " + hash.substring(0, 12) + "..."), true);
 		return 1;
 	}
 
@@ -250,23 +241,14 @@ public final class EndlessPaintingsCommand {
 			source.sendFailure(Component.literal("Hash was not banned or invalid: " + hashInput));
 			return 0;
 		}
-		var server = source.getServer();
-		boolean queued = ua.smokedev1.endlesspaintings.network.ModNetworking.submitDiskTask(() -> {
-			boolean ok = storage.unban(hash);
-			server.execute(() -> {
-				if (!ok) {
-					source.sendFailure(Component.literal("Hash was not banned or invalid: " + hashInput));
-					return;
-				}
-				ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
-						server, hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_AVAILABLE);
-				source.sendSuccess(() -> Component.literal("Unbanned painting hash " + hash.substring(0, 12) + "..."), true);
-			});
-		});
-		if (!queued) {
-			source.sendFailure(Component.literal("Disk thread is busy; try again in a moment."));
+		if (!storage.applyUnban(hash)) {
+			source.sendFailure(Component.literal("Hash was not banned or invalid: " + hashInput));
 			return 0;
 		}
+		ua.smokedev1.endlesspaintings.network.ModNetworking.broadcastImageStatus(
+				source.getServer(), hash, ua.smokedev1.endlesspaintings.network.payload.ImageStatusUpdatePayload.STATUS_AVAILABLE);
+		ua.smokedev1.endlesspaintings.network.ModNetworking.saveBansLater(storage);
+		source.sendSuccess(() -> Component.literal("Unbanned painting hash " + hash.substring(0, 12) + "..."), true);
 		return 1;
 	}
 

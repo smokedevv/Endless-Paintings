@@ -19,6 +19,7 @@ import java.util.function.LongSupplier;
  */
 public final class ChunkReassembler {
 	public static final int MAX_REASSEMBLED_BYTES = 8 * 1024 * 1024; // 8 MiB hard client cap
+	public static final int MAX_CONCURRENT_ASSEMBLIES = 16;
 	public static final long TRANSFER_TIMEOUT_MS = 30_000L;
 
 	private static final class Assembly {
@@ -74,6 +75,10 @@ public final class ChunkReassembler {
 		long now = clockMs.getAsLong();
 		Assembly asm = inFlight.get(hash);
 		if (asm == null || asm.totalChunks != totalChunks || asm.totalBytes != totalBytes) {
+			// The server streams at most a few images at once; refuse to hold more than 16 partial images in memory
+			if (asm == null && inFlight.size() >= MAX_CONCURRENT_ASSEMBLIES) {
+				return Optional.empty();
+			}
 			asm = new Assembly(hash, totalChunks, totalBytes, now);
 			inFlight.put(hash, asm);
 		}

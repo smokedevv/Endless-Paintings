@@ -249,6 +249,10 @@ public final class ClientImageManager {
 			return;
 		}
 		try {
+			// Server images are at most 128x128; never decode something huge a server (or a corrupt cache) sends
+			if (!PngHeader.fitsWithin(pngBytes, 1024)) {
+				throw new java.io.IOException("not a PNG or larger than 1024x1024");
+			}
 			NativeImage img = NativeImage.read(new ByteArrayInputStream(pngBytes));
 			if (negativeCache.containsKey(hash)) {
 				img.close();

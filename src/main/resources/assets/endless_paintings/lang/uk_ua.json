@@ -81,6 +81,8 @@
   "error.endless_paintings.save_failed": "Не вдалося зберегти картину. Спробуйте ще раз",
   "gui.endless_paintings.colors_reduced": "Дуже деталізоване полотно: кольори трохи зменшено, щоб вкластися в ліміт розміру",
   "message.endless_paintings.easel_private": "Цей мольберт приватний",
+  "message.endless_paintings.easel_unowned": "У цього мольберта немає власника. Його має налаштувати адміністратор",
+  "message.endless_paintings.claim_denied": "Не можна змінювати мотузки, лампи й таблички в чужому приваті",
   "message.endless_paintings.player_not_found": "Гравця не знайдено: %s",
   "gui.endless_paintings.admin.title": "Галерея картин (Адмін)",
   "gui.endless_paintings.admin.search": "Пошук за автором або хешем...",
@@ -335,5 +337,8 @@
   "gui.endless_paintings.tracing_table.err_too_big": "Файл перевищує ліміт %s МБ!",
   "gui.endless_paintings.tracing_table.err_format": "Непідтримуваний формат (PNG/JPG)",
   "gui.endless_paintings.fit_cover": "Режим: Заповнити",
-  "gui.endless_paintings.fit_contain": "Режим: Вписати"
+  "gui.endless_paintings.fit_contain": "Режим: Вписати",
+  "error.endless_paintings.image_missing": "Цього зображення вже немає на сервері",
+  "gui.endless_paintings.admin.confirm_ban": "Заблокувати цю картину? Усі бачитимуть її як видалену.",
+  "gui.endless_paintings.admin.confirm_delete": "Остаточно видалити це зображення із сервера? Картини з ним показуватимуться як відсутні."
 }

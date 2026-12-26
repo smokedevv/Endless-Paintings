@@ -150,6 +150,7 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 
 	public static boolean connectPair(Level level, BlockPos posA, BlockPos posB, int color) {
 		if (!canConnectDistance(posA, posB)) return false;
+		if (!level.isLoaded(posA) || !level.isLoaded(posB)) return false; // never load a chunk for this
 		if (!(level.getBlockEntity(posA) instanceof VelvetStanchionBlockEntity beA)) return false;
 		if (!(level.getBlockEntity(posB) instanceof VelvetStanchionBlockEntity beB)) return false;
 
@@ -178,6 +179,31 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 			if (idx >= 0) return rgbFor(beB.getConnectionColor(idx));
 		}
 		return CRIMSON_RGB;
+	}
+
+	/**
+	 * Drops ropes whose other post is gone. Runs after this post's chunk loads: if the partner was broken while this
+	 * chunk was unloaded, the partner could not update this side. Only partners in fully loaded chunks are checked;
+	 * a partner that loads later runs the same check from its side.
+	 */
+	public void validateConnections() {
+		if (!(this.level instanceof net.minecraft.server.level.ServerLevel sl) || this.isRemoved() || this.offsets.isEmpty()) return;
+		boolean changed = false;
+		for (BlockPos rel : List.copyOf(this.offsets)) {
+			BlockPos other = this.worldPosition.offset(rel);
+			var chunk = sl.getChunkSource().getChunkNow(
+					net.minecraft.core.SectionPos.blockToSectionCoord(other.getX()),
+					net.minecraft.core.SectionPos.blockToSectionCoord(other.getZ()));
+			if (chunk == null) continue;
+			boolean partnerOk = chunk.getBlockEntity(other) instanceof VelvetStanchionBlockEntity otherBe
+					&& otherBe.offsets.contains(this.worldPosition.subtract(other));
+			if (!partnerOk && removeOffset(rel)) {
+				changed = true;
+				RopeCollisionHelper.invalidateLevel(sl);
+				reconcileRopeSpans(sl, this.worldPosition, other);
+			}
+		}
+		if (changed) sync();
 	}
 
 	private boolean removeOffset(BlockPos rel) {
@@ -259,7 +285,7 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 				colors.set(i, color);
 				changed = true;
 				BlockPos other = this.worldPosition.offset(offsets.get(i));
-				if (this.level.getBlockEntity(other) instanceof VelvetStanchionBlockEntity otherBe) {
+				if (this.level.isLoaded(other) && this.level.getBlockEntity(other) instanceof VelvetStanchionBlockEntity otherBe) {
 					otherBe.setConnectionColor(this.worldPosition.subtract(other), color);
 				}
 			}
@@ -271,7 +297,7 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 	/** Dyes a single rope between A and B (and both posts' rope colour, so it survives breaking). */
 	public static boolean dyePair(Level level, BlockPos posA, BlockPos posB, int color) {
 		boolean changed = false;
-		if (level.getBlockEntity(posA) instanceof VelvetStanchionBlockEntity beA) {
+		if (level.isLoaded(posA) && level.getBlockEntity(posA) instanceof VelvetStanchionBlockEntity beA) {
 			changed |= beA.setConnectionColor(posB.subtract(posA), color);
 			if (beA.ropeColor != color) {
 				beA.ropeColor = color;
@@ -279,7 +305,7 @@ public final class VelvetStanchionBlockEntity extends BlockEntity {
 				changed = true;
 			}
 		}
-		if (level.getBlockEntity(posB) instanceof VelvetStanchionBlockEntity beB) {
+		if (level.isLoaded(posB) && level.getBlockEntity(posB) instanceof VelvetStanchionBlockEntity beB) {
 			changed |= beB.setConnectionColor(posA.subtract(posB), color);
 			if (beB.ropeColor != color) {
 				beB.ropeColor = color;

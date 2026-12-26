@@ -205,14 +205,29 @@ public final class AdminGalleryScreen extends Screen {
 	private void toggleBanSelected() {
 		OpenAdminGalleryPayload.Entry sel = findSelected();
 		if (sel == null) return;
-		byte action = sel.banned() ? AdminPaintingActionPayload.ACTION_UNBAN : AdminPaintingActionPayload.ACTION_BAN;
-		ClientPlayNetworking.send(new AdminPaintingActionPayload(action, sel.hash()));
+		if (sel.banned()) {
+			ClientPlayNetworking.send(new AdminPaintingActionPayload(AdminPaintingActionPayload.ACTION_UNBAN, sel.hash()));
+			return;
+		}
+		confirmThenSend(AdminPaintingActionPayload.ACTION_BAN, sel.hash(), "gui.endless_paintings.admin.confirm_ban");
+	}
+
+	/** Ban and delete can't be undone from here: ask first, then come back to this screen. */
+	private void confirmThenSend(byte action, String hash, String questionKey) {
+		if (this.minecraft == null) return;
+		Screen back = this;
+		this.minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(ok -> {
+			if (ok) {
+				ClientPlayNetworking.send(new AdminPaintingActionPayload(action, hash));
+			}
+			this.minecraft.setScreen(back);
+		}, Component.translatable(questionKey), Component.literal(hash.substring(0, Math.min(16, hash.length())) + "…")));
 	}
 
 	private void deleteSelected() {
 		OpenAdminGalleryPayload.Entry sel = findSelected();
 		if (sel == null) return;
-		ClientPlayNetworking.send(new AdminPaintingActionPayload(AdminPaintingActionPayload.ACTION_DELETE, sel.hash()));
+		confirmThenSend(AdminPaintingActionPayload.ACTION_DELETE, sel.hash(), "gui.endless_paintings.admin.confirm_delete");
 	}
 
 	private void giveCopySelected() {

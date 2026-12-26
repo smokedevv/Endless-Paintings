@@ -59,9 +59,19 @@ public final class EndlessPaintingsMod implements ModInitializer {
 			worldStorage = new WorldImageStorage(storageDir);
 		});
 
+		// Look up Open Parties and Claims once at start, so the log says whether claim checks are on
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> ua.smokedev1.endlesspaintings.compat.ClaimProtection.init());
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			worldStorage = null;
 			ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity.clearAllPulls();
+			ua.smokedev1.endlesspaintings.registry.ModAdvancements.clearSessionState();
+		});
+
+		// Velvet ropes: when a post's chunk loads, drop ropes to posts that were broken while it was unloaded
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register((be, world) -> {
+			if (be instanceof ua.smokedev1.endlesspaintings.block.VelvetStanchionBlockEntity post) {
+				world.getServer().execute(post::validateConnections);
+			}
 		});
 
 		// Drop any velvet rope a player was holding when they leave the server

@@ -81,4 +81,26 @@ class ChunkReassemblerAndCacheTest {
 		cache.delete(hash);
 		assertTrue(cache.get(hash).isEmpty());
 	}
+
+	@Test
+	void capsConcurrentAssemblies() {
+		ChunkReassembler reassembler = new ChunkReassembler();
+		byte[] part = new byte[]{1, 2, 3};
+		for (int i = 0; i < ChunkReassembler.MAX_CONCURRENT_ASSEMBLIES + 5; i++) {
+			String hash = String.format("%064x", i + 1);
+			reassembler.onChunk(new ImageChunkPayload(hash, 0, 2, 6, part), (h, idx) -> {});
+		}
+		assertEquals(ChunkReassembler.MAX_CONCURRENT_ASSEMBLIES, reassembler.inFlightCount());
+	}
+
+	@Test
+	void pngHeaderSizeCheck() throws Exception {
+		java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(16, 8, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		javax.imageio.ImageIO.write(small, "png", out);
+		byte[] png = out.toByteArray();
+		assertTrue(ua.smokedev1.endlesspaintings.client.texture.PngHeader.fitsWithin(png, 16));
+		assertFalse(ua.smokedev1.endlesspaintings.client.texture.PngHeader.fitsWithin(png, 15));
+		assertFalse(ua.smokedev1.endlesspaintings.client.texture.PngHeader.fitsWithin(new byte[]{1, 2, 3}, 128));
+	}
 }

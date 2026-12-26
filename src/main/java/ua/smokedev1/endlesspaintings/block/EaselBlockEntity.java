@@ -44,8 +44,6 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	public static final int SLOT_OUTPUT = 1;
 	public static final int SLOT_PAINT = 2;
 	public static final int CONTAINER_SIZE = 3;
-	public static final int MAX_PAINT = 16384;
-	public static final int PAINT_PER_BUCKET = 2048;
 	public static final int MAX_TRUSTED_PLAYERS = 3;
 	private static final int[] NO_AUTOMATION_SLOTS = new int[0];
 
@@ -141,16 +139,16 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	public boolean isOwnerOrOp(Player player) {
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return false;
-		if (base.ownerUuid == null) return true;
-		if (base.ownerUuid.equals(player.getUUID())) return true;
+		// An easel with no owner (placed by a command, a structure or an old save) is set up by admins only
+		if (base.ownerUuid != null && base.ownerUuid.equals(player.getUUID())) return true;
 		return player.hasPermissions(EndlessPaintingsMod.getServerConfig().adminPermissionLevel());
 	}
 
 	public boolean canAccess(Player player) {
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return false;
-		if (base.ownerUuid == null || base.accessMode == EaselAccessMode.PUBLIC) return true;
-		if (base.ownerUuid.equals(player.getUUID())) return true;
+		if (base.accessMode == EaselAccessMode.PUBLIC) return true;
+		if (base.ownerUuid != null && base.ownerUuid.equals(player.getUUID())) return true;
 		if (player.hasPermissions(EndlessPaintingsMod.getServerConfig().adminPermissionLevel())) return true;
 		if (base.accessMode == EaselAccessMode.TRUSTED) {
 			UUID pid = player.getUUID();
@@ -164,16 +162,21 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	public boolean canViewerSeeArtwork(@Nullable UUID viewerUuid, boolean isOp) {
 		EaselBlockEntity base = resolveLower();
 		if (base == null) return false;
-		if (base.ownerUuid == null || base.accessMode == EaselAccessMode.PUBLIC) return true;
+		if (base.accessMode == EaselAccessMode.PUBLIC) return true;
 		if (isOp) return true;
 		if (viewerUuid == null) return false;
-		if (base.ownerUuid.equals(viewerUuid)) return true;
+		if (base.ownerUuid != null && base.ownerUuid.equals(viewerUuid)) return true;
 		if (base.accessMode == EaselAccessMode.TRUSTED) {
 			for (TrustedPlayer tp : base.trustedPlayers) {
 				if (tp.uuid().equals(viewerUuid)) return true;
 			}
 		}
 		return false;
+	}
+
+	public boolean hasOwner() {
+		EaselBlockEntity base = resolveLower();
+		return base != null && base.ownerUuid != null;
 	}
 
 	public void setAccessMode(EaselAccessMode mode) {
@@ -457,7 +460,7 @@ public final class EaselBlockEntity extends BlockEntity implements WorldlyContai
 	 * painting's image hash is left out of it. Authorized viewers get the hash through EaselDraftSyncPayload.
 	 */
 	private boolean hidesArtworkFromSharedSync() {
-		return this.ownerUuid != null && this.accessMode != EaselAccessMode.PUBLIC;
+		return this.accessMode != EaselAccessMode.PUBLIC;
 	}
 
 	private static NonNullList<ItemStack> withoutArtworkHashes(NonNullList<ItemStack> source) {

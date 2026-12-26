@@ -324,6 +324,13 @@ public final class ModNetworking {
 	}
 
 	/** Runs a task on the mod's disk thread. Returns false if the server is not running or the queue is full. */
+	/** Saves the ban list on the disk thread, or right here if the disk queue is full, so a ban is never left unsaved. */
+	public static void saveBansLater(WorldImageStorage storage) {
+		if (!submitDiskTask(storage::flushBans)) {
+			storage.flushBans();
+		}
+	}
+
 	public static boolean submitDiskTask(Runnable task) {
 		ExecutorService io = diskIoExecutor;
 		return io != null && submitIo(io, task);
@@ -840,36 +847,35 @@ public final class ModNetworking {
 		}
 		if (!PaintingData.isValidHash(hash)) return;
 
-		if (action == AdminPaintingActionPayload.ACTION_BAN
-				|| action == AdminPaintingActionPayload.ACTION_UNBAN
-				|| action == AdminPaintingActionPayload.ACTION_DELETE) {
+		// Ban and unban take effect at once on the server thread (same order as /endlesspaintings ban/unban);
+		// only the ban list save runs on the disk thread
+		if (action == AdminPaintingActionPayload.ACTION_BAN || action == AdminPaintingActionPayload.ACTION_UNBAN) {
+			boolean changed = action == AdminPaintingActionPayload.ACTION_BAN
+					? storage.applyBan(hash, "Admin GUI", player.getGameProfile().getName())
+					: storage.applyUnban(hash);
+			if (changed) {
+				broadcastImageStatus(server, hash, action == AdminPaintingActionPayload.ACTION_BAN
+						? ImageStatusUpdatePayload.STATUS_BANNED : ImageStatusUpdatePayload.STATUS_AVAILABLE);
+				saveBansLater(storage);
+			}
+			sendAdminGallery(player);
+			return;
+		}
+
+		if (action == AdminPaintingActionPayload.ACTION_DELETE) {
 			ExecutorService io = diskIoExecutor;
 			if (io == null) return;
 			UUID adminUuid = player.getUUID();
-			String adminName = player.getGameProfile().getName();
 			// File and JSON writes run on the disk thread; results are applied back on the server thread
 			boolean queued = submitIo(io, () -> {
-				boolean changed;
-				if (action == AdminPaintingActionPayload.ACTION_BAN) {
-					changed = storage.ban(hash, "Admin GUI", adminName);
-				} else if (action == AdminPaintingActionPayload.ACTION_UNBAN) {
-					changed = storage.unban(hash);
-				} else {
-					changed = storage.deleteImage(hash);
-				}
+				boolean changed = storage.deleteImage(hash);
 				server.execute(() -> {
 					if (changed) {
-						if (action == AdminPaintingActionPayload.ACTION_BAN) {
-							broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_BANNED);
-						} else if (action == AdminPaintingActionPayload.ACTION_UNBAN) {
-							broadcastImageStatus(server, hash, ImageStatusUpdatePayload.STATUS_AVAILABLE);
-						} else {
-							ImageTransferManager tm = transferManager;
-							if (tm != null) tm.cancelHash(hash);
-							ImageMissingPayload missing = new ImageMissingPayload(hash, ImageMissingPayload.REASON_NOT_FOUND);
-							for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
-								ServerPlayNetworking.send(viewer, missing);
-							}
+						ImageTransferManager tm = transferManager;
+						if (tm != null) tm.cancelHash(hash);
+						ImageMissingPayload missing = new ImageMissingPayload(hash, ImageMissingPayload.REASON_NOT_FOUND);
+						for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+							ServerPlayNetworking.send(viewer, missing);
 						}
 					}
 					ServerPlayer admin = server.getPlayerList().getPlayer(adminUuid);
@@ -881,6 +887,10 @@ public final class ModNetworking {
 			}
 		} else if (action == AdminPaintingActionPayload.ACTION_GIVE_COPY) {
 			Optional<WorldImageStorage.ImageMeta> meta = storage.getMeta(hash);
+			if (meta.isEmpty() && !storage.exists(hash)) {
+				player.displayClientMessage(Component.translatable("error.endless_paintings.image_missing").withStyle(ChatFormatting.RED), true);
+				return;
+			}
 			int wPx = meta.map(WorldImageStorage.ImageMeta::width).orElse(64);
 			int hPx = meta.map(WorldImageStorage.ImageMeta::height).orElse(64);
 			int wBlk = Math.max(1, Math.min(4, Math.round(wPx / 32.0F)));

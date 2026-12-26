@@ -269,7 +269,9 @@ public final class EaselBlock extends BaseEntityBlock implements SimpleWaterlogg
 			if (be instanceof EaselBlockEntity easel) {
 				if (!easel.canAccess(player)) {
 					player.displayClientMessage(
-							net.minecraft.network.chat.Component.translatable("message.endless_paintings.easel_private")
+							net.minecraft.network.chat.Component.translatable(easel.hasOwner()
+									? "message.endless_paintings.easel_private"
+									: "message.endless_paintings.easel_unowned")
 									.withStyle(net.minecraft.ChatFormatting.RED),
 							true
 					);

@@ -9,8 +9,9 @@ import ua.smokedev1.endlesspaintings.data.FrameStyle;
 import ua.smokedev1.endlesspaintings.data.PaintingData;
 
 /**
- * C2S: Submits the hand-painted canvas PNG and chosen frameStyle from the Paint Studio to create a finished CustomPaintingItem.
- * Server ALWAYS validates frameStyleId against FrameStyle registry and ServerConfig.allowedFrameStyles.
+ * C2S: Submits the hand-painted canvas PNG from the Paint Studio to create a finished CustomPaintingItem.
+ * {@code frameStyleId} is ignored by the server: the finished painting keeps the frame already on the input canvas.
+ * {@code allowedFrameStyles} is enforced when a frame is installed on or swapped onto a painting, not here.
  */
 public record FinishPaintingPayload(
 		int containerId,

@@ -47,6 +47,48 @@ class WorldImageStorageTest {
 	}
 
 	@Test
+	void banAndUnbanApplyInOrderAndSaveTheNewestState(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		// Ban then unban at once, as two commands in one tick: memory follows the order at once
+		assertTrue(storage.applyBan(HASH_1, "spam", "admin"));
+		assertTrue(storage.isBanned(HASH_1));
+		assertTrue(storage.applyUnban(HASH_1));
+		assertFalse(storage.isBanned(HASH_1));
+		assertFalse(storage.applyUnban(HASH_1));
+		// Nothing is saved until a flush; the flush saves the newest state (not banned)
+		assertTrue(storage.applyBan(HASH_2, "other", "admin"));
+		assertTrue(storage.flushBans());
+		WorldImageStorage reloaded = new WorldImageStorage(tempDir);
+		assertFalse(reloaded.isBanned(HASH_1));
+		assertTrue(reloaded.isBanned(HASH_2));
+		// A change without a flush is not on disk yet; a later flush writes it, and a repeated flush is a no-op
+		assertTrue(storage.applyUnban(HASH_2));
+		assertTrue(new WorldImageStorage(tempDir).isBanned(HASH_2));
+		assertTrue(storage.flushBans());
+		assertTrue(storage.flushBans());
+		assertFalse(new WorldImageStorage(tempDir).isBanned(HASH_2));
+	}
+
+	@Test
+	void concurrentFlushesNeverLeaveAnOlderBanList(@TempDir Path tempDir) throws Exception {
+		WorldImageStorage storage = new WorldImageStorage(tempDir);
+		java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+		try {
+			for (int i = 0; i < 50; i++) {
+				if (i % 2 == 0) storage.applyBan(HASH_1, "r", "admin");
+				else storage.applyUnban(HASH_1);
+				pool.submit(storage::flushBans);
+			}
+			// Last change is an unban (i = 49)
+			pool.shutdown();
+			assertTrue(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS));
+		} finally {
+			pool.shutdownNow();
+		}
+		assertFalse(new WorldImageStorage(tempDir).isBanned(HASH_1));
+	}
+
+	@Test
 	void deletingBannedImageKeepsBanAndBlocksReupload(@TempDir Path tempDir) throws Exception {
 		WorldImageStorage storage = new WorldImageStorage(tempDir);
 		byte[] bytes = new byte[1024];
